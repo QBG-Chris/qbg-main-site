@@ -15,7 +15,7 @@ export default function PrivacyPolicy() {
             Privacy Policy
         </h1>
         <p className="mb-8 text-center text-sm text-muted-foreground">
-            Last updated: March 2026
+            Last updated: December 2026
         </p>
         <Card className="bg-card/90 shadow-sm">
             <CardContent className="p-6 sm:p-10">
@@ -158,6 +158,7 @@ export default function PrivacyPolicy() {
                     <ul className="list-disc mt-3">
                         <li>Service providers that help us run our website and business</li>
                         <li>Payment processors</li>
+                        <li>People in your salon, if you join its team in BlendIQ, as described below</li>
                         <li>Hosting and infrastructure providers</li>
                         <li>Authentication and database providers</li>
                         <li>Email delivery and customer communication providers</li>
@@ -171,6 +172,41 @@ export default function PrivacyPolicy() {
                         We do not sell personal information for money. However, depending on
                         the tools we use, some data sharing for analytics or advertising may
                         be considered “sharing” under certain privacy laws.
+                    </p>
+
+                    <h3 className="mt-12 text-2xl font-bold">
+                        Salon teams in BlendIQ
+                    </h3>
+                    <p className="mt-3 mb-2">
+                        If you accept an invitation to join a salon’s team in the BlendIQ
+                        app, people in that salon can see some of your information:
+                    </p>
+                    <ul className="list-disc mt-3">
+                        <li>
+                        Everyone on the team can see your name, your role, your working
+                        hours, and when you are busy. The salon’s owner and managers can
+                        also see your email address.
+                        </li>
+                        <li>
+                        If you agree to share your appointments, the owner, managers, and
+                        front desk can see, book, and change them from that day on,
+                        including their prices and notes. They can also look up your
+                        clients’ names and phone numbers. The owner and managers can see
+                        your sales totals.
+                        </li>
+                        <li>
+                        If you agree to let the salon collect your client payments, those
+                        payments go to the salon’s own Square or Stripe account. The
+                        owner, managers, and front desk can take them. The owner and
+                        managers can see which client paid, for which services, how much,
+                        and any tip.
+                        </li>
+                    </ul>
+                    <p className="mt-3 mb-2">
+                        You can leave a team at any time, which ends this sharing. The
+                        salon keeps its record of the payments it collected, including your
+                        name, the client’s name, and the services, after you leave the team
+                        or delete your account.
                     </p>
 
                     <h2 className="mt-6 text-3xl font-bold">

@@ -25,6 +25,12 @@ Keep the Supabase service key on the server for verified webhook writes and
 salon account administration and billing. The shared `Subscriptions` table
 has a unique constraint on `user_id`.
 
+BlendIQ unlocks Pro from that row: `tier` is `pro`, `status` is `active`, and
+`expires_at` is empty or in the future. Beta and gifted plans set `expires_at`.
+Checkout clears it, because a paid plan ends through its Stripe status. The
+booking site follows the same rule. The app shows the price in
+`blend_iq/lib/src/widgets/subscription_gate.dart`, so change it there too.
+
 ### Payments stay on this site
 
 Customers pay and manage billing without leaving the site. Do not redirect to
@@ -202,6 +208,9 @@ Then apply `supabase/migrations/20261222032642_contract_signing.sql`. It stores
 renters' signatures and must be in place before this version is deployed.
 Apply `supabase/migrations/20261222035214_cash_rent.sql` before deploying as well.
 It adds the cash records that the dashboard reads.
+`supabase/migrations/20261226040000_renter_account_deletion.sql` lets a renter
+delete their BlendIQ login once their rental has ended and is paid. The salon
+keeps the signed contract, with the name and time it was signed, and the invoices.
 
 1. An owner adds a contract on the renter's page. Keep it a **Draft** while
    attaching the PDF, then mark it **Sent**. Its amount and schedule (weekly,

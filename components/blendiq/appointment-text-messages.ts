@@ -2,7 +2,7 @@ import { messageVariables, type MessageVariable } from "./appointment-text-varia
 
 export type MessagePart = string | { variable: MessageVariable };
 
-export type AppointmentTextTypeId = "booked" | "cancelled" | "updated" | "reminder";
+export type AppointmentTextTypeId = "booked" | "approved" | "cancelled" | "updated";
 
 export type AppointmentTextType = {
   id: AppointmentTextTypeId;
@@ -18,11 +18,20 @@ export const appointmentTextTypes: readonly AppointmentTextType[] = [
   {
     id: "booked",
     title: "Appointment booked",
-    description: "Sent when you book a client in the Scheduler or they book online.",
+    description: "Sent when you book a client in the Appointment Book.",
     template: [
       "Hi ", { variable: "clientFirstName" }, ", your stylist ", { variable: "stylistFirstName" },
       " booked an appointment for you. See you on ", { variable: "appointmentDate" },
       " at ", { variable: "appointmentTime" }, ". Please reach out with any questions!",
+    ],
+  },
+  {
+    id: "approved",
+    title: "Online booking approved",
+    description: "Sent when you approve a request from your booking site.",
+    template: [
+      "Hi ", { variable: "clientFirstName" }, ", your online booking request has been confirmed! See you on ",
+      { variable: "appointmentDate" }, " at ", { variable: "appointmentTime" }, ".",
     ],
   },
   {
@@ -43,16 +52,6 @@ export const appointmentTextTypes: readonly AppointmentTextType[] = [
       "Hi ", { variable: "clientFirstName" }, ", ", { variable: "stylistFirstName" },
       " updated your appointment. You're now booked for ", { variable: "appointmentDate" },
       " at ", { variable: "appointmentTime" }, ". Please reach out with any questions!",
-    ],
-  },
-  {
-    id: "reminder",
-    title: "Appointment reminder",
-    description: "Sent ahead of each appointment, based on your reminder lead days.",
-    template: [
-      "Hi ", { variable: "clientFirstName" }, ", this is a reminder of your appointment with ",
-      { variable: "stylistFirstName" }, " on ", { variable: "appointmentDate" },
-      " at ", { variable: "appointmentTime" }, ". See you soon!",
     ],
   },
 ];

@@ -16,7 +16,7 @@ export default function AppointmentTexts() {
             .
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-pretty text-muted-foreground">
-            Write booking confirmations, reminders, and change notices in your own voice. BlendIQ fills in names, dates, and times when each text goes out.
+            Write booking confirmations, cancellations, and change notices in your own voice. BlendIQ fills in names, dates, and times when each text goes out.
           </p>
         </div>
 
