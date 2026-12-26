@@ -11,21 +11,21 @@ import { cn } from "@/lib/utils";
 
 export function DashboardBackLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+    <Link href={href} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
       <ArrowLeft className="size-4" aria-hidden="true" /> {children}
     </Link>
   );
 }
 
-/** The top of a location or renter page. */
-export function RecordHeader({
+/** The top of every account page. */
+export function PageHeader({
   eyebrow, title, badge, children,
-}: { eyebrow: string; title: ReactNode; badge: ReactNode; children?: ReactNode }) {
+}: { eyebrow: string; title: ReactNode; badge?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="mt-6 flex flex-wrap items-start justify-between gap-4 border-b border-border pb-7">
+    <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
       <div className="min-w-0">
         <p className="qbg-eyebrow">{eyebrow}</p>
-        <h1 className="mt-3 wrap-anywhere text-4xl font-bold tracking-tight">{title}</h1>
+        <h1 className="mt-2.5 wrap-anywhere text-3xl font-bold tracking-tight">{title}</h1>
         {children}
       </div>
       {badge}
@@ -51,8 +51,8 @@ export function RentMetrics({ totals }: { totals?: RentTotals }) {
   ];
 
   return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-6">
-      <div className="col-span-full min-w-0 rounded-xl border border-primary/25 bg-primary/5 p-4 sm:p-5 xl:col-span-2">
+    <dl className="grid grid-cols-2 gap-3 @xl:grid-cols-4 @4xl:grid-cols-6">
+      <div className="col-span-full min-w-0 rounded-xl border border-primary/25 bg-primary/5 p-4 sm:p-5 @4xl:col-span-2">
         <dt className="flex items-center gap-2 text-sm font-semibold">
           <Wallet className="size-4 shrink-0 text-primary" aria-hidden="true" /> Outstanding rent
         </dt>

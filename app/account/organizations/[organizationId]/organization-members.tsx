@@ -21,7 +21,7 @@ type Organization = {
   qbg: boolean;
 };
 
-const grid = "mt-7 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
+const grid = "mt-7 grid items-start gap-6 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
 const rowClass = "space-y-3 py-5 first:pt-0 last:pb-0";
 const rowHeader = "flex flex-wrap items-start justify-between gap-3";
 const lastDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" });

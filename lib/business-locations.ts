@@ -94,6 +94,19 @@ export function getBusinessLocations({ supabase, organizationId }: DashboardCont
   );
 }
 
+/** Just enough to link to each location, without adding up its rent. */
+export async function getLocationNames({ supabase, organizationId }: DashboardContext) {
+  const { data, error } = await supabase
+    .from("business_locations")
+    .select("id, name, kind")
+    .eq("organization_id", organizationId)
+    .order("name")
+    .order("id")
+    .returns<Pick<BusinessLocation, "id" | "name" | "kind">[]>();
+  if (error) throw new Error("Unable to load business locations.", { cause: error });
+  return data;
+}
+
 export function getBoothRenters({ supabase, organizationId, location }: Awaited<ReturnType<typeof requireBusinessLocation>>) {
   return readRows(
     (offset, limit) =>

@@ -4,7 +4,7 @@ import { useOptimistic, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
 import { editLocation } from "@/app/account/dashboard/locations/actions";
 import { ActionForm } from "@/components/business-dashboard/action-form";
-import { RecordHeader } from "@/components/business-dashboard/dashboard-ui";
+import { PageHeader } from "@/components/business-dashboard/dashboard-ui";
 import { Editor, LocationFields } from "@/components/business-dashboard/record-fields";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,7 +16,7 @@ export function LocationProfile({ location: saved, children }: { location?: Busi
   const [location, setLocation] = useOptimistic(saved);
   return (
     <>
-      <RecordHeader
+      <PageHeader
         eyebrow="Location dashboard"
         title={location?.name ?? <Skeleton className="w-52" />}
         badge={location
@@ -29,7 +29,7 @@ export function LocationProfile({ location: saved, children }: { location?: Busi
             {location ? location.address : <span><Skeleton className="w-72" /> <Skeleton className="w-20 sm:hidden" /></span>}
           </p>
         )}
-      </RecordHeader>
+      </PageHeader>
       <div className="mt-7 space-y-6">
         {children}
         <Editor label="Edit location details">

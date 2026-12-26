@@ -17,7 +17,7 @@ export default async function BusinessDashboardPage() {
   const { role } = context.membership;
   if (role === "owner") return <LocationsCard locations={await getBusinessLocations(context)} />;
   return (
-    <section aria-labelledby="data-views-heading" className="mt-10 rounded-xl border border-dashed border-border py-6">
+    <section aria-labelledby="data-views-heading" className="mt-7 rounded-xl border border-dashed border-border py-6">
       <h2 id="data-views-heading" className="sr-only">Data views</h2>
       <EmptyState Icon={ChartColumn} title="No data views yet">
         Business data will appear here once its data sources are connected.
