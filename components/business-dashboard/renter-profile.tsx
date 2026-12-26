@@ -3,7 +3,7 @@
 import { useOptimistic, type ReactNode } from "react";
 import { editRenter } from "@/app/account/dashboard/locations/actions";
 import { ActionForm } from "@/components/business-dashboard/action-form";
-import { RecordHeader, RecordStatus } from "@/components/business-dashboard/dashboard-ui";
+import { PageHeader, RecordStatus } from "@/components/business-dashboard/dashboard-ui";
 import { Editor, RenterFields } from "@/components/business-dashboard/record-fields";
 import { RollingNumber } from "@/components/ui/rolling-number";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
@@ -32,7 +32,7 @@ export function RenterProfile({
   return (
     <>
       {!renter && <LoadingStatus>Loading this renter…</LoadingStatus>}
-      <RecordHeader
+      <PageHeader
         eyebrow="Booth renter"
         title={renter?.name ?? <Skeleton className="w-56" />}
         badge={renter ? <RecordStatus status={formatRole(renter.status)} /> : <Skeleton className="h-6.5 w-16 rounded-full" />}
@@ -40,9 +40,9 @@ export function RenterProfile({
         <p className="mt-2 wrap-anywhere text-muted-foreground">
           {renter ? renter.booth || "Booth unassigned" : <Skeleton className="w-24" />}
         </p>
-      </RecordHeader>
-      <div className="mt-7 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(260px,1fr)] xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <div className="space-y-5 lg:col-span-2">
+      </PageHeader>
+      <div className="mt-7 grid gap-6 @4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="space-y-5 @4xl:col-span-2">
           <dl className="flex max-w-xl flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-5">
             <div>
               <dt className="text-sm font-semibold">Outstanding rent</dt>

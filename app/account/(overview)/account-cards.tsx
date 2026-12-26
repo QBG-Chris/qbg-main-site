@@ -24,7 +24,7 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
   billing?: Awaited<ReturnType<typeof getBillingAccount>>;
 }) {
   return (
-    <div className="mt-10 space-y-6">
+    <div className="mt-7 space-y-6">
       {salon && (
         <Card className="bg-primary/5 ring-primary/25">
           <CardHeader>

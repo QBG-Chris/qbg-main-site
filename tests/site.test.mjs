@@ -583,7 +583,7 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
       return { accepted: [row.email] };
     }),
   });
-  const { finishSetup } = importTS("app/account/salon/setup/actions.ts", {
+  const { finishSetup } = importTS("app/(account-access)/account/salon/setup/actions.ts", {
     "@/lib/salon/access": access, "@/lib/salon/invitations": invitations,
     "@/lib/salon/password": importTS("lib/salon/password.ts"),
     "@/app/supabase/server": async () => ({ auth: { signInWithPassword: async () => ({ data: { user } }) } }),
@@ -1584,6 +1584,76 @@ test("refusals from the team functions are repeated and other failures stay priv
   assert.match(shown, /Refresh the page/);
   assert.doesNotMatch(shown, /team_private/);
   assert.equal(logged.mock.callCount(), 1);
+});
+
+function accountMenu({ memberships = [], business = null, salon = null, invitations = [], locations = [], ...overrides } = {}) {
+  const { managesPeople } = importTS("lib/organization-roles.ts", { "@/lib/utils": { formatRole: String } });
+  const { getAccountMenu } = importTS("lib/account-menu.ts", {
+    "server-only": {},
+    "@/lib/business-dashboard": {
+      BUSINESS_DASHBOARD_PATH: "/account/dashboard",
+      getBusinessDashboardMembership: async () => business,
+      getBusinessDashboardContext: async () => ({ membership: business }),
+    },
+    "@/lib/business-locations": {
+      getLocationNames: overrides.getLocationNames ?? (async () => locations),
+      locationPath: (id) => `/account/dashboard/locations/${id}`,
+    },
+    "@/lib/organization-roles": { managesPeople },
+    "@/lib/organizations": {
+      getMyInvitations: overrides.getMyInvitations ?? (async () => invitations),
+      getMyMemberships: async () => memberships,
+      organizationPath: (id) => `/account/organizations/${id}`,
+    },
+    "@/lib/salon/access": {
+      managesSalon: (role) => role === "owner" || role === "admin",
+      mySalonAccount: async () => salon,
+      PORTAL_PATH: "/account/salon",
+      ROSTER_PATH: "/account/dashboard/salon",
+    },
+  });
+  return getAccountMenu(account.user);
+}
+const menuPages = (groups) => groups.flatMap(({ links }) => links.map(({ href }) => href));
+const everyone = ["/account", "/account/billing"];
+
+test("the account menu only offers the areas that a person's roles open", async () => {
+  const locations = [{ id: "loc-1", name: "QBG Salon", kind: "salon" }, { id: "loc-2", name: "Studio", kind: "other" }];
+  const qbg = (role) => ({ organizationId: "qbg", organizationName: "QBG", role });
+  assert.deepEqual(menuPages(await accountMenu()), everyone);
+
+  const owner = await accountMenu({ business: qbg("owner"), memberships: [qbg("owner")], locations });
+  assert.deepEqual(menuPages(owner), [
+    ...everyone, "/account/dashboard", "/account/dashboard/salon", "/account/organizations/qbg",
+    "/account/dashboard/locations/loc-1", "/account/dashboard/locations/loc-2",
+  ]);
+  // Only owners can open locations, so nobody else learns their names.
+  assert.deepEqual(menuPages(await accountMenu({ business: qbg("admin"), memberships: [qbg("admin")], locations })), [
+    ...everyone, "/account/dashboard", "/account/dashboard/salon", "/account/organizations/qbg",
+  ]);
+  assert.deepEqual(menuPages(await accountMenu({ business: qbg("member"), memberships: [qbg("member")], locations })),
+    [...everyone, "/account/dashboard"]);
+
+  assert.deepEqual(menuPages(await accountMenu({ salon: { role: "stylist" } })), [...everyone, "/account/salon"]);
+  assert.deepEqual(menuPages(await accountMenu({ salon: { role: "booth_renter" } })),
+    [...everyone, "/account/salon", "/account/salon/billing"]);
+
+  const teams = [{ organizationId: "a", organizationName: "A", role: "admin" }, { organizationId: "b", organizationName: "B", role: "stylist" }];
+  assert.deepEqual(menuPages(await accountMenu({ memberships: teams })), [...everyone, "/account/organizations/a"]);
+});
+
+test("the account menu counts invitations and leaves out what it can't load", async () => {
+  const [{ links: [overview] }] = await accountMenu({ invitations: [{}, {}] });
+  assert.equal(overview.waiting, 2);
+
+  const logged = mock.method(console, "error", () => {});
+  const down = async () => { throw new Error("Database down"); };
+  const groups = await accountMenu({
+    business: { organizationId: "qbg", role: "owner" }, getMyInvitations: down, getLocationNames: down,
+  });
+  assert.deepEqual(groups.map(({ label }) => label), ["Account", "Business"]);
+  assert.equal(groups[0].links[0].waiting, undefined);
+  assert.equal(logged.mock.callCount(), 2);
 });
 
 test("reset callback exchanges a PKCE code once, persists cookies and removes the code from the URL", async () => {

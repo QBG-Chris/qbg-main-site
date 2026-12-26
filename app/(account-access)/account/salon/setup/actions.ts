@@ -6,7 +6,7 @@ import createClient from "@/app/supabase/server";
 import { PORTAL_PATH, salonService } from "@/lib/salon/access";
 import { setupHash } from "@/lib/salon/invitations";
 import { passwordError, passwordGuidance } from "@/lib/salon/password";
-import type { FormResult } from "../../dashboard/locations/actions";
+import type { FormResult } from "@/app/account/dashboard/locations/actions";
 
 const invalid = { error: "This link has expired or has already been used. Ask your salon admin to resend it." };
 

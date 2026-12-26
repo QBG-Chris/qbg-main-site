@@ -168,7 +168,7 @@ export function SalonRoster({ accounts, locations = [], locationId, owner }: {
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
+    <div className="mt-7 grid items-start gap-6 @4xl:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
       {!accounts && <LoadingStatus>Loading the salon roster…</LoadingStatus>}
       <DashboardSection id="onboarding" title="Add a team member">
         <div inert={!accounts} className={accounts ? undefined : "opacity-60"}>

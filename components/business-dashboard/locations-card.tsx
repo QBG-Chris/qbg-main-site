@@ -36,7 +36,7 @@ export function LocationsCard({ locations }: { locations?: BusinessLocation[] })
   const hasQbgSalon = !locations || locations.some(({ name }) => name.toLowerCase() === QBG_SALON.name.toLowerCase());
 
   return (
-    <div className="mt-8 space-y-6">
+    <div className="mt-7 space-y-6">
       {!locations && <LoadingStatus>Loading your locations…</LoadingStatus>}
       {hasSalon && (
         <section aria-labelledby="rental-overview-heading">
@@ -48,7 +48,7 @@ export function LocationsCard({ locations }: { locations?: BusinessLocation[] })
       <DashboardSection id="locations" title="Locations" description="Open a location to manage its operations.">
         <div className="space-y-4">
           {locations?.length !== 0 && (
-            <ul className="grid gap-3 lg:grid-cols-2">
+            <ul className="grid gap-3 @3xl:grid-cols-2">
               {!locations ? <LocationPlaceholder /> : locations.map((location) => {
                 const Icon = location.kind === "salon" ? Scissors : MapPin;
                 return (

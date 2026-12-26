@@ -128,7 +128,8 @@
     scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
   }
   body { @apply min-h-screen bg-background text-foreground antialiased; }
-  :where(a, button, input, select, textarea, [tabindex]) { scroll-margin-top: 5.5rem; }
+  /* Clears whatever is stuck to the top of the page. Account pages set --sticky-top for their menu bar. */
+  :where(a, button, input, select, textarea, [tabindex]) { scroll-margin-top: var(--sticky-top, 5.5rem); }
   :where(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
   ::selection { background: color-mix(in oklab, var(--primary) 30%, transparent); }
 }

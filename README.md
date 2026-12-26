@@ -98,6 +98,17 @@ The callback contains a TODO for storing `stripe_user_id`; database persistence
 and associating the connection with a verified consulting client remain to be
 implemented when the consulting account model is defined.
 
+## Account pages
+
+Signed-in pages under `/account` share the side menu in `app/account/layout.tsx`. On
+phones and tablets it opens from a bar at the top of the page. `lib/account-menu.ts`
+decides which areas each person is offered. Add new account pages there, with the same
+condition that the page checks. The menu grants nothing: every page still checks access
+itself.
+
+Password reset and salon setup come before signing in, so they are in
+`app/(account-access)` to keep their addresses without the menu.
+
 ## Organizations and the business dashboard
 
 Users belong to organizations through the Supabase tables `Organizations` and
@@ -108,7 +119,8 @@ lists a user's organizations, their roles, and invitations waiting for them.
 
 ### Members and roles
 
-The owner and managers of any organization open **Account → Members and roles**
+The owner and managers of any organization open **Members and roles**, or the
+organization's name under **Your teams**, in the account menu
 (`/account/organizations/[organizationId]`) to invite people, change their roles
 and remove them. Only the owner can choose managers or hand the organization over.
 
@@ -182,11 +194,10 @@ contracts and rent payments. Rent is in USD, and uploaded PDFs can be up to
 
 Apply `supabase/migrations/20261221002913_salon_portal.sql` after the locations
 migration when rolling out this version. It moves new renter creation to the
-salon onboarding page (`/account/dashboard/salon`). Owners reach it by opening a
-salon in **Locations** and choosing **Onboard a booth renter**. The page accepts
-QBG owners and admins, who can invite stylists and booth renters, but admins
-can't open locations, so they need the direct URL. Set up a salon location
-before inviting renters. Use the email on an existing rental record
+salon onboarding page (`/account/dashboard/salon`). QBG owners and admins open it
+from **Business → Salon onboarding** in the account menu to invite stylists and booth
+renters. Owners can also open a salon and choose **Onboard a booth renter**. Set up a
+salon location before inviting renters. Use the email on an existing rental record
 at that location to retain its ledger and agreements.
 
 Configure `NEXT_PUBLIC_SITE_URL` with the site's HTTPS origin and set the
@@ -215,7 +226,7 @@ keeps the signed contract, with the name and time it was signed, and the invoice
 1. An owner adds a contract on the renter's page. Keep it a **Draft** while
    attaching the PDF, then mark it **Sent**. Its amount and schedule (weekly,
    biweekly or monthly) set the rent. No email goes out, so let the renter know.
-2. The renter opens **Account → Salon portal** (`/account/salon`), reviews the
+2. The renter opens **Salon portal** in the account menu (`/account/salon`), reviews the
    terms and PDF, and signs by typing their name. If the owner changed either
    one in the meantime, the renter has to review it again. Signing locks the
    dates, amount, schedule and PDF, and a renter can have one signed contract.
