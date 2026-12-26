@@ -11,6 +11,8 @@ const features = [
   "Finance tracker",
   "Backbar Butler",
   "Online booking",
+  "Docs",
+  "Team calendar",
   "Level calculator",
   "Formula selector",
   "Unlimited storage",

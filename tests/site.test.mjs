@@ -445,6 +445,7 @@ test("webhook requires both a signing secret and a valid signature before databa
 test("webhook maps completed sessions to the unique user row and scopes later events to the subscription", async () => {
   const upsert = mock.fn(async () => ({ error: null }));
   const eq = mock.fn(async () => ({ error: null }));
+  const update = mock.fn(() => ({ eq }));
   const event = {
     type: "checkout.session.completed",
     data: { object: { client_reference_id: account.user.id, subscription: "sub_1", mode: "subscription" } },
@@ -462,7 +463,7 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
     db: {
       from(table) {
         assert.equal(table, "Subscriptions");
-        return { upsert, update: () => ({ eq }) };
+        return { upsert, update };
       },
     },
   };
@@ -474,10 +475,14 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
   assert.equal(row.stripe_subscription_id, "sub_1");
   assert.equal(row.stripe_customer_id, account.customerId);
   assert.equal(options.onConflict, "user_id");
+  // A beta or gifted plan's end date must not lock someone who now pays.
+  assert.equal(row.expires_at, null);
+  assert.equal(row.tier, "pro");
   event.type = "customer.subscription.deleted";
   event.data.object = { id: "sub_old" };
   assert.equal((await notify()).status, 200);
   assert.deepEqual(eq.mock.calls[0].arguments, ["stripe_subscription_id", "sub_old"]);
+  assert.equal(update.mock.calls[0].arguments[0].expires_at, null);
   assert.equal(upsert.mock.callCount(), 1);
 });
 

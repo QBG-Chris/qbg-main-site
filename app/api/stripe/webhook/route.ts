@@ -81,6 +81,9 @@ export async function POST(req: Request) {
       current_period_end: item?.current_period_end
         ? new Date(item.current_period_end * 1000).toISOString()
         : null,
+      // BlendIQ locks Pro once this passes. Only beta and gifted plans have an end date, and a
+      // paid plan takes over their row, so Stripe's status decides from here on.
+      expires_at: null,
       updated_at: new Date().toISOString(),
     };
 
@@ -95,6 +98,7 @@ export async function POST(req: Request) {
         {
           ...fields,
           user_id: userId,
+          tier: "pro",
           stripe_customer_id:
             typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id,
           stripe_subscription_id: subscription.id,

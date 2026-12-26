@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ArrowLeft, BellRing, CalendarCheck, CalendarClock, CalendarX, ChevronRight, MessageSquare, Plus, RotateCcw,
+  ArrowLeft, CalendarCheck, CalendarCheck2, CalendarClock, CalendarX, ChevronRight, MessageSquare, Plus, RotateCcw,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,9 +17,9 @@ type Drafts = Record<AppointmentTextTypeId, readonly MessagePart[]>;
 
 const typeIcons: Record<AppointmentTextTypeId, LucideIcon> = {
   booked: CalendarCheck,
+  approved: CalendarCheck2,
   cancelled: CalendarX,
   updated: CalendarClock,
-  reminder: BellRing,
 };
 
 const defaultDrafts = Object.fromEntries(appointmentTextTypes.map((type) => [type.id, type.template])) as Drafts;
