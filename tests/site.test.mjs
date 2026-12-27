@@ -1567,6 +1567,76 @@ test("invitation emails stop at the database's limits and whenever those can't b
   assert.equal(await invitationEmails({ deliver: async () => { throw new Error("Mail server down"); } }).send(), "failed");
 });
 
+// Run the route BlendIQ calls, with the database answering as it would for the caller.
+function appInvitationRoute({ user = account.user, people } = {}) {
+  const requests = [];
+  const emailInvitation = mock.fn(async () => "sent");
+  mock.method(globalThis, "fetch", async (url, request) => {
+    const { pathname } = new URL(url);
+    requests.push([pathname, new Headers(request.headers).get("authorization")]);
+    if (pathname.endsWith("/user")) {
+      return user ? Response.json(user) : Response.json({ error_code: "bad_jwt", msg: "Invalid token" }, { status: 403 });
+    }
+    if (pathname.endsWith("/team_people")) {
+      return people ? Response.json(people) : Response.json({ code: "P0001", message: "Not on this team" }, { status: 400 });
+    }
+    return Response.json([{ organization_name: "Salon" }]);
+  });
+  const { POST, OPTIONS } = importTS("app/api/invitation-email/route.ts", {
+    "@/lib/organization-invitations": { emailInvitation },
+    "@/lib/organizations": { offerTo: organizations().offerTo },
+  });
+  return { POST, OPTIONS, requests, emailInvitation };
+}
+
+test("BlendIQ can have an invitation emailed, as the person who's signed in", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  const invitationId = "22222222-2222-4222-8222-222222222222";
+  const invitation = { invitation_id: invitationId, email: "sam@example.org", role: "stylist", expires_at: "2027-01-01" };
+  const people = { members: [{ member_id: "m", email: "kit@example.org" }], invitations: [invitation] };
+  const signedIn = { authorization: "Bearer example-token" };
+  const ask = { organizationId, invitationId };
+
+  const route = appInvitationRoute({ people });
+  const response = await route.POST(post(ask, signedIn));
+  assert.deepEqual(await response.json(), { result: "sent" });
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(response.headers.get("Access-Control-Allow-Credentials"), null);
+  assert.deepEqual(route.emailInvitation.mock.calls[0].arguments, [
+    invitation, { organizationName: "Salon", sender: account.user, isMember: false },
+  ]);
+  // Never as the server, which could see everyone's invitations.
+  assert.equal(route.requests.length, 3);
+  for (const [, authorization] of route.requests) assert.equal(authorization, "Bearer example-token");
+  assert.match(route.OPTIONS().headers.get("Access-Control-Allow-Headers"), /authorization/);
+
+  // Someone already on the team is being offered another role.
+  const offered = appInvitationRoute({ people: { ...people, members: [{ member_id: "m", email: "Sam@Example.org" }] } });
+  await offered.POST(post(ask, signedIn));
+  assert.equal(offered.emailInvitation.mock.calls[0].arguments[1].isMember, true);
+});
+
+test("the invitation email route refuses anyone who couldn't have sent it", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  const ask = {
+    organizationId: "11111111-1111-4111-8111-111111111111", invitationId: "22222222-2222-4222-8222-222222222222",
+  };
+  const signedIn = { authorization: "Bearer example-token" };
+  for (const [setup, body, headers, status] of [
+    [{}, ask, {}, 401],
+    [{ user: null }, ask, signedIn, 401],
+    [{}, { ...ask, invitationId: "1" }, signedIn, 400],
+    // Not on the team, and on it without managing it.
+    [{}, ask, signedIn, 404],
+    [{ people: { members: [], invitations: [] } }, ask, signedIn, 404],
+  ]) {
+    const { POST, emailInvitation } = appInvitationRoute(setup);
+    assert.equal((await POST(post(body, headers))).status, status);
+    assert.equal(emailInvitation.mock.callCount(), 0);
+  }
+});
+
 test("refusals from the team functions are repeated and other failures stay private", async () => {
   let error = { code: "P0001", message: "Only the owner can change a manager." };
   const { changeRole, answerInvitation, calls, refreshed } = organizationActions(() => Response.json(error, { status: 400 }));

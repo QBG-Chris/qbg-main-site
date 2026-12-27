@@ -48,7 +48,7 @@ export async function emailInvitation(
       ? `${sender.email} offered you the ${roleLabel(role)} role at “${name}” on BlendIQ. Sign in to see what it shares before you accept. Until then, your role stays the same.`
       : `${sender.email} invited you to join “${name}” on BlendIQ. Your role would be ${roleLabel(role)}. Sign in or create an account with this email address to see what the role shares before you accept.`;
     const href = `${SITE_URL}/account`;
-    const note = "The invitation is open for 14 days. If you don’t know this person, you can ignore this email.";
+    const note = "The invitation is open for 14 days. You can also answer it in the BlendIQ app. If you don’t know this person, you can ignore this email.";
     await sendEmail({
       to: email,
       subject: isMember ? "Your new role on BlendIQ" : "Your BlendIQ team invitation",
