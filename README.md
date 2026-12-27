@@ -140,8 +140,11 @@ The page emails invitations and role offers with the same SMTP variables and
 `CONTACT_FROM_EMAIL` as salon invitations. Anyone with a BlendIQ login can create an
 organization, so the database limits these emails, over any 24 hours, to 3 for one
 address, 20 from one person and 200 in total. An invitation over a limit is still
-saved, and the page asks its sender to pass it on. Invitations sent from the BlendIQ
-app aren't emailed by this site.
+saved, and the page asks its sender to pass it on.
+
+The BlendIQ app saves its invitations itself, then asks
+`app/api/invitation-email/route.ts` to email them, within the same limits. It sends the
+person's access token, and the route reads the invitation as that person.
 
 The shared Blend IQ project already has the limits, from
 `supabase/migrations/20261225060029_invitation_emails.sql`. On a matching database,
