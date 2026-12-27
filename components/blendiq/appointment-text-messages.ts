@@ -14,44 +14,43 @@ export type AppointmentTextType = {
 /** One SMS segment, matching the limit BlendIQ enforces in the app. */
 export const smsCharacterLimit = 160;
 
+/** The app's own defaults. Keep them the same as `AppointmentSmsType` in its appointment_sms.dart. */
 export const appointmentTextTypes: readonly AppointmentTextType[] = [
   {
     id: "booked",
     title: "Appointment booked",
     description: "Sent when you book a client in the Appointment Book.",
     template: [
-      "Hi ", { variable: "clientFirstName" }, ", your stylist ", { variable: "stylistFirstName" },
-      " booked an appointment for you. See you on ", { variable: "appointmentDate" },
-      " at ", { variable: "appointmentTime" }, ". Please reach out with any questions!",
+      "Hi ", { variable: "clientFirstName" }, ", ", { variable: "stylistFirstName" },
+      " booked an appointment for you on ", { variable: "appointmentDate" },
+      " at ", { variable: "appointmentTime" }, ". Contact your stylist with any questions.",
     ],
   },
   {
     id: "approved",
-    title: "Online booking approved",
+    title: "Booking approved",
     description: "Sent when you approve a request from your booking site.",
     template: [
-      "Hi ", { variable: "clientFirstName" }, ", your online booking request has been confirmed! See you on ",
+      "Hi ", { variable: "clientFullName" }, ", your online booking request has been confirmed! See you on ",
       { variable: "appointmentDate" }, " at ", { variable: "appointmentTime" }, ".",
     ],
   },
   {
     id: "cancelled",
-    title: "Appointment / series cancellation",
-    description: "Sent when you cancel a single appointment or a recurring series.",
+    title: "Appointment canceled",
+    description: "Sent when you cancel an appointment. A recurring series has its own text.",
     template: [
-      "Hi ", { variable: "clientFirstName" }, ", your appointment with ", { variable: "stylistFirstName" },
-      " on ", { variable: "appointmentDate" }, " at ", { variable: "appointmentTime" },
-      " has been cancelled. Please reach out if you'd like to rebook.",
+      "Hi ", { variable: "clientFirstName" }, ", your appointment on ", { variable: "appointmentDate" },
+      " at ", { variable: "appointmentTime" }, " has been canceled. Please contact your stylist to rebook.",
     ],
   },
   {
     id: "updated",
-    title: "Appointment updated",
+    title: "Appointment rescheduled",
     description: "Sent when you change the date or time of an appointment.",
     template: [
-      "Hi ", { variable: "clientFirstName" }, ", ", { variable: "stylistFirstName" },
-      " updated your appointment. You're now booked for ", { variable: "appointmentDate" },
-      " at ", { variable: "appointmentTime" }, ". Please reach out with any questions!",
+      "Hi ", { variable: "clientFirstName" }, ", your appointment has been rescheduled to ",
+      { variable: "appointmentDate" }, " at ", { variable: "appointmentTime" }, ".",
     ],
   },
 ];

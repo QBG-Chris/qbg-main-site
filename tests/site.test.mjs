@@ -1793,3 +1793,19 @@ test("sign-in errors say what to do, and network errors use the caller's words",
   assert.equal(authErrorText(failure(undefined, "AuthRetryableFetchError"), "Fallback"), "Fallback");
   assert.equal(authErrorText("unexpected", "Fallback"), "Fallback");
 });
+
+test("the text demo sends what BlendIQ sends by default", () => {
+  const variables = importTS("components/blendiq/appointment-text-variables.ts");
+  const { appointmentTextTypes, fillMessage, messageLength, smsCharacterLimit } = importTS(
+    "components/blendiq/appointment-text-messages.ts",
+    { "./appointment-text-variables": variables },
+  );
+  // From AppointmentSmsType in the app's appointment_sms.dart.
+  assert.deepEqual(appointmentTextTypes.map(({ template }) => fillMessage(template, "example")), [
+    "Hi Maya, Jordan booked an appointment for you on Tuesday, Nov. 10th at 2:30 PM. Contact your stylist with any questions.",
+    "Hi Maya Chen, your online booking request has been confirmed! See you on Tuesday, Nov. 10th at 2:30 PM.",
+    "Hi Maya, your appointment on Tuesday, Nov. 10th at 2:30 PM has been canceled. Please contact your stylist to rebook.",
+    "Hi Maya, your appointment has been rescheduled to Tuesday, Nov. 10th at 2:30 PM.",
+  ]);
+  for (const { template } of appointmentTextTypes) assert.ok(messageLength(template) <= smsCharacterLimit);
+});

@@ -54,6 +54,7 @@ export default function PrivacyPolicy() {
                         <li>Account login details</li>
                         <li>Your clients’ information such as name and phone number through our app BlendIQ</li>
                         <li>Messages you send through contact forms, bookings, or support requests</li>
+                        <li>Photos you choose to add when you book online, such as a selfie or a look you like</li>
                         <li>Any other information you choose to provide to us</li>
                     </ul>
 
@@ -124,7 +125,7 @@ export default function PrivacyPolicy() {
                         <li>Provide, operate, and improve our website, services, and offerings</li>
                         <li>Create and manage user accounts</li>
                         <li>Process purchases, subscriptions, invoices, and payments</li>
-                        <li>Send confirmations, receipts, updates, and service messages</li>
+                        <li>Send confirmations, receipts, updates, and service messages, including texts you agree to</li>
                         <li>Respond to inquiries and provide customer support</li>
                         <li>Schedule bookings, classes, consultations, or events</li>
                         <li>Monitor performance, usage, and site reliability</li>
@@ -161,7 +162,8 @@ export default function PrivacyPolicy() {
                         <li>People in your salon, if you join its team in BlendIQ, as described below</li>
                         <li>Hosting and infrastructure providers</li>
                         <li>Authentication and database providers</li>
-                        <li>Email delivery and customer communication providers</li>
+                        <li>Email, text message, and customer communication providers</li>
+                        <li>The stylist you book with through BlendIQ, as described below</li>
                         <li>Video hosting or streaming providers</li>
                         <li>Analytics or advertising providers, if used</li>
                         <li>Professional advisors, legal authorities, or regulators when required</li>
@@ -173,6 +175,38 @@ export default function PrivacyPolicy() {
                         the tools we use, some data sharing for analytics or advertising may
                         be considered “sharing” under certain privacy laws.
                     </p>
+
+                    <h3 className="mt-12 text-2xl font-bold">
+                        Booking online and appointment texts
+                    </h3>
+                    <p className="mt-3 mb-2">
+                        Stylists who use BlendIQ can take requests on their own booking
+                        page at blendiqbooking.com. When you send a request or join a
+                        waitlist there:
+                    </p>
+                    <ul className="list-disc mt-3">
+                        <li>
+                        Your stylist receives your name, phone number, email address, the
+                        service and time you chose, your notes, and any photos you add.
+                        They can keep these details in their client records in BlendIQ.
+                        </li>
+                        <li>
+                        If you agree to texts, you may get texts about your appointments
+                        with that stylist, such as confirmations, changes, cancellations,
+                        and reminders. Message frequency varies. Message and data rates may
+                        apply.
+                        </li>
+                        <li>
+                        You can reply STOP to any BlendIQ text to stop them, which stops
+                        texts from every stylist who uses BlendIQ. Reply START to get them
+                        again, or HELP for help.
+                        </li>
+                        <li>
+                        We use a text message provider to send these texts. We do not share
+                        your mobile number or your consent to texts with third parties or
+                        affiliates for their marketing.
+                        </li>
+                    </ul>
 
                     <h3 className="mt-12 text-2xl font-bold">
                         Salon teams in BlendIQ
@@ -235,6 +269,9 @@ export default function PrivacyPolicy() {
                         emails and contact form delivery.
                         </li>
                         <li>
+                        Text message providers for appointment texts.
+                        </li>
+                        <li>
                         Media providers for video hosting
                         and playback.
                         </li>
@@ -272,6 +309,7 @@ export default function PrivacyPolicy() {
                     </h2>
                     <ul className="list-disc mt-3">
                         <li>You may opt out of marketing emails by using the unsubscribe link</li>
+                        <li>You may stop BlendIQ texts at any time by replying STOP</li>
                         <li>You may request updates or corrections to your information</li>
                         <li>You may request deletion of your information, subject to legal exceptions</li>
                         <li>You may control cookies through your browser settings</li>
