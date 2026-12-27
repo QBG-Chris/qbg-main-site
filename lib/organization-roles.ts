@@ -48,7 +48,7 @@ const ROLES: Record<OrganizationRole, {
 };
 
 const sharesCalendar =
-  "The owner, managers and front desk will see, book and change your BlendIQ appointments from today on, and can look up your clients’ names and phone numbers. The owner and managers will also see your sales. Appointments and sales from before today stay private.";
+  "The owner, managers and front desk will see, book and change your BlendIQ appointments from today on, and can look up your clients’ names and phone numbers. The owner and managers will also see your sales. Appointments and sales from before today stay private. If you leave, the salon keeps your sales totals up to that day.";
 
 /** What someone agrees to by accepting a role. */
 export const ROLE_TERMS: Record<AssignableRole, string> = {
