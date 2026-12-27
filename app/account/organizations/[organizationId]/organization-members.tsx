@@ -112,7 +112,8 @@ function MemberRow({ member, offer, organizationId, viewer, qbg }: Organization 
           )}
           <Panel group={id} label={<>Remove<span className="sr-only"> {name}</span></>}>
             <p className="text-sm text-muted-foreground">
-              {name} loses access to this organization right away. Their own calendar, clients and sales stay with them.
+              {name} loses access to this organization right away. Their own calendar and clients stay with them. If they
+              shared their calendar, this organization keeps their sales totals up to today.
               {qbg && " Their salon portal login and booth rent don’t change."}
             </p>
             <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />

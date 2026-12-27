@@ -240,7 +240,9 @@ export default function PrivacyPolicy() {
                         You can leave a team at any time, which ends this sharing. The
                         salon keeps its record of the payments it collected, including your
                         name, the client’s name, and the services, after you leave the team
-                        or delete your account.
+                        or delete your account. If you shared your appointments, the salon
+                        also keeps your daily sales totals up to the day you leave, without
+                        any client information, until you delete your account.
                     </p>
 
                     <h2 className="mt-6 text-3xl font-bold">
