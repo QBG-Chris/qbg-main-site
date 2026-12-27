@@ -1695,3 +1695,31 @@ test("reset callback exchanges a PKCE code once, persists cookies and removes th
   assert.equal(expired.headers.get("Location"), site + "/account/password-reset?reset=expired");
   assert.equal(api.mock.callCount(), 2);
 });
+
+test("email links that land on the welcome page are told apart", () => {
+  const { readEmailLink } = importTS("lib/auth-messages.ts", {
+    "@/lib/salon/password": importTS("lib/salon/password.ts"),
+  });
+  const read = (search, hash = "") => readEmailLink({ search, hash });
+  assert.equal(read(""), null);
+  assert.equal(read("", "#section"), null);
+  assert.equal(read("", "#error=access_denied&error_code=otp_expired"), "failed");
+  assert.equal(read("?error=access_denied&error_code=otp_expired"), "failed");
+  assert.equal(read("", "#access_token=a&refresh_token=b&type=recovery"), "recovery");
+  assert.equal(read("", "#access_token=a&refresh_token=b&type=signup"), "confirmed");
+  assert.equal(read("?code=example"), "confirmed");
+});
+
+test("sign-in errors say what to do, and network errors use the caller's words", () => {
+  const { passwordGuidance } = importTS("lib/salon/password.ts");
+  const { authErrorText } = importTS("lib/auth-messages.ts", {
+    "@/lib/salon/password": { passwordGuidance },
+  });
+  const failure = (code, name = "AuthApiError") => Object.assign(new Error("From Supabase"), { code, name });
+  assert.match(authErrorText(failure("invalid_credentials"), "Fallback"), /don’t match/);
+  assert.equal(authErrorText(failure("weak_password"), "Fallback"), passwordGuidance);
+  assert.match(authErrorText(failure("over_email_send_rate_limit"), "Fallback"), /Wait a minute/);
+  assert.equal(authErrorText(failure("user_banned"), "Fallback"), "From Supabase");
+  assert.equal(authErrorText(failure(undefined, "AuthRetryableFetchError"), "Fallback"), "Fallback");
+  assert.equal(authErrorText("unexpected", "Fallback"), "Fallback");
+});

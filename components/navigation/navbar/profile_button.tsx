@@ -27,12 +27,13 @@ export default function ProfileButton({ user }: { user: User }) {
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  // Only this browser. The default scope would also sign the person out of the BlendIQ app.
   // Re-render server pages after sign-out so guarded pages (account, dashboard) redirect away.
   async function signOut() {
     setSigningOut(true);
     setFailed(false);
     try {
-      const { error } = await createClient().auth.signOut();
+      const { error } = await createClient().auth.signOut({ scope: "local" });
       if (error) throw error;
       router.refresh();
     } catch {
