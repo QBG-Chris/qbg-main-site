@@ -5,8 +5,12 @@ import { CircleUser } from "lucide-react";
 type ClientSmsConfigurationProps = {
   appointmentCreationEnabled?: boolean;
   remindersEnabled?: boolean;
-  reminderLeadDays?: 1 | 2 | 3 | 4 | 5;
+  reminderLeadDays?: 0 | 1 | 2 | 3 | 4 | 5;
 };
+
+/** The choices in the app, in its words. */
+const leadDays = [0, 1, 2, 3, 4, 5];
+const leadLabel = (days: number) => (days === 0 ? "Same day" : days === 1 ? "1 day" : `${days} days`);
 
 const panelClass = "rounded-2xl border border-border bg-muted/40 p-3 sm:p-5";
 const insetClass = "rounded-xl bg-background p-3 shadow-sm ring-1 ring-border";
@@ -88,13 +92,13 @@ export default function ClientSmsConfiguration({
                 <p className="text-sm font-medium">Remind client</p>
                 <span className="text-sm text-muted-foreground">
                   {remindersEnabled
-                    ? `${reminderLeadDays} ${reminderLeadDays === 1 ? "day" : "days"} before`
+                    ? `${leadLabel(reminderLeadDays)}${reminderLeadDays ? " before" : ""}`
                     : "Disabled"}
                 </span>
               </div>
 
-              <div role="group" aria-label="Days before appointment" className="grid grid-cols-5 gap-1">
-                {[1, 2, 3, 4, 5].map((day) => {
+              <div role="group" aria-label="Days before appointment" className="grid grid-cols-3 gap-1">
+                {leadDays.map((day) => {
                   const isSelected = remindersEnabled && reminderLeadDays === day;
 
                   return (
@@ -102,7 +106,6 @@ export default function ClientSmsConfiguration({
                       key={day}
                       type="button"
                       aria-pressed={isSelected}
-                      aria-label={`${day} ${day === 1 ? "day" : "days"} before`}
                       disabled={!remindersEnabled}
                       onClick={() => setDays(day)}
                       className={`flex h-10 items-center justify-center rounded-lg border text-sm font-medium enabled:cursor-pointer enabled:hover:border-blendiq-sms disabled:opacity-50 ${
@@ -111,14 +114,14 @@ export default function ClientSmsConfiguration({
                           : "border-border bg-muted/50 text-muted-foreground"
                       }`}
                     >
-                      {day}
+                      {leadLabel(day)}
                     </button>
                   );
                 })}
               </div>
 
               <p className="mt-3 text-xs text-muted-foreground">
-                Select how many days before the appointment the client should be reminded.
+                Choose how long before the appointment the client should be reminded.
               </p>
             </div>
           </div>
