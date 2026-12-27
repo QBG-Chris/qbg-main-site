@@ -1,36 +1,24 @@
-import Image from "next/image";
-import appointmentTextsImage from "@/public/blendiq/appointment-texts.png";
 import AppointmentTextEditor from "./appointment-text-editor";
-import { variableChipClass } from "./appointment-text-variables";
+import ReminderTiming from "./reminder-timing";
 
 export default function AppointmentTexts() {
   return (
-    <section id="appointment-texts" aria-labelledby="appointment-texts-title" className="scroll-mt-18 border-t border-border bg-card/60 py-14 sm:py-16 lg:py-18">
-      <div className="qbg-container">
-        <div data-reveal className="mx-auto max-w-4xl text-center">
-          <h2 id="appointment-texts-title" className="text-4xl font-bold leading-[1.12] tracking-tight text-balance sm:text-5xl xl:text-[3.2rem]">
-            Give your messages a{" "}
-            <span className={`${variableChipClass} bg-pink-100 text-[0.80em] text-pink-800 dark:bg-pink-500/15 dark:text-pink-300`}>
-              Personal Touch
-            </span>
-            .
-          </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-pretty text-muted-foreground">
-            Write booking confirmations, cancellations, and change notices in your own voice. BlendIQ fills in names, dates, and times when each text goes out.
+    <section id="appointment-texts" aria-labelledby="appointment-texts-title" className="scroll-mt-18 bg-secondary py-16 sm:py-20 lg:py-28 dark:border-y dark:border-border dark:bg-card">
+      <div className="qbg-container grid items-center gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] xl:gap-x-24">
+        <div data-reveal>
+          <h2 id="appointment-texts-title" className="blendiq-heading">Texts that sound like you</h2>
+          <p className="mt-5 max-w-lg text-lg leading-8 text-pretty text-muted-foreground">
+            Write each text once, in your own words. BlendIQ fills in the name, date and time, and sends it when you book,
+            approve, move or cancel. Go ahead and change this one.
           </p>
+          <div className="mt-9 max-w-lg">
+            <ReminderTiming />
+          </div>
+          <p className="mt-9 text-lg font-bold">Texts are unlimited with Pro.</p>
         </div>
 
-        <div data-reveal className="mt-10 grid grid-cols-1 items-center [--reveal-delay:120ms] gap-8 lg:mt-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-x-14 xl:gap-x-18">
-          <div className="min-w-0">
-            <AppointmentTextEditor />
-          </div>
-
-          <Image
-            src={appointmentTextsImage}
-            alt="BlendIQ’s appointment text editor on a phone, with pink variables and a green SMS preview."
-            sizes="(min-width: 544px) 544px, 100vw"
-            className="h-auto w-full max-w-[34rem] justify-self-center lg:order-first"
-          />
+        <div data-reveal className="min-w-0 [--reveal-delay:120ms]">
+          <AppointmentTextEditor />
         </div>
       </div>
     </section>

@@ -23,7 +23,7 @@ const typeIcons: Record<AppointmentTextTypeId, LucideIcon> = {
 };
 
 const defaultDrafts = Object.fromEntries(appointmentTextTypes.map((type) => [type.id, type.template])) as Drafts;
-const editorChipClass = `${variableChipClass} bg-accent text-[0.85em] text-accent-foreground`;
+const editorChipClass = `${variableChipClass} bg-pink-200/80 text-[0.85em] text-pink-800 dark:bg-pink-500/20 dark:text-pink-300`;
 const variableNames = Object.keys(messageVariables) as MessageVariable[];
 const subscribeToHydration = () => () => {};
 
