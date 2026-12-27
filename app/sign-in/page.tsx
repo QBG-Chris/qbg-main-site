@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authErrorText } from "@/lib/auth-messages";
+import { passwordError, passwordGuidance } from "@/lib/salon/password";
 
 export default function SignInPage() {
   const [activeTab, setActiveTab] = useState<"signin" | "signup">("signin");
@@ -18,6 +20,8 @@ export default function SignInPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [notice, setNotice] = useState<{ text: string; success?: boolean } | null>(null);
+  /** The address that can't sign in until it's confirmed. */
+  const [unconfirmed, setUnconfirmed] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const supabase = useMemo(() => (configured ? createClient() : null), []);
@@ -25,6 +29,7 @@ export default function SignInPage() {
   function switchTab(tab: "signin" | "signup") {
     setActiveTab(tab);
     setNotice(null);
+    setUnconfirmed("");
     setPassword("");
     setConfirmPassword("");
   }
@@ -33,13 +38,36 @@ export default function SignInPage() {
     event.preventDefault();
     if (!supabase) return;
     setNotice(null);
+    setUnconfirmed("");
     setLoading(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error?.code === "email_not_confirmed") {
+        setUnconfirmed(email.trim());
+        setNotice({ text: `Confirm ${email.trim()} first. Open the link we emailed you, then sign in.` });
+        return;
+      }
       if (error) throw error;
       router.replace(getReturnPath());
     } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : "Failed to sign in." });
+      setNotice({ text: authErrorText(error, "Couldn’t sign in. Check your connection and try again.") });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    if (!supabase) return;
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resend({ type: "signup", email: unconfirmed });
+      if (error) throw error;
+      setNotice({
+        text: `We sent a new link to ${unconfirmed}. Older ones no longer work.`,
+        success: true,
+      });
+    } catch (error) {
+      setNotice({ text: authErrorText(error, "Couldn’t send the email. Check your connection and try again.") });
     } finally {
       setLoading(false);
     }
@@ -48,12 +76,9 @@ export default function SignInPage() {
   async function handleSignUp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
-    if (password !== confirmPassword) {
-      setNotice({ text: "Passwords do not match." });
-      return;
-    }
-    if (password.length < 8) {
-      setNotice({ text: "Use at least 8 characters for your password." });
+    const invalid = passwordError(new FormData(event.currentTarget));
+    if (invalid) {
+      setNotice({ text: invalid });
       return;
     }
     setNotice(null);
@@ -69,11 +94,25 @@ export default function SignInPage() {
         router.replace(getReturnPath());
         return;
       }
-      setPassword("");
-      setConfirmPassword("");
-      setNotice({ text: "Check your email to confirm your account.", success: true });
+      // Signing in is next either way, so go there with the address filled in.
+      switchTab("signin");
+      // Supabase answers a sign-up for a confirmed address like any other, but without
+      // identities, and doesn't email it.
+      if (data.user?.identities?.length === 0) {
+        setNotice({
+          text: `${email.trim()} already has an account. Sign in with its password, which is the same one as in BlendIQ, or reset it.`,
+        });
+      } else {
+        setUnconfirmed(email.trim());
+        setNotice({
+          text: `We sent a link to ${email.trim()}. Open it to confirm your account, then sign in.`,
+          success: true,
+        });
+      }
     } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : "Failed to create your account." });
+      setNotice({
+        text: authErrorText(error, "Couldn’t create your account. Check your connection and try again."),
+      });
     } finally {
       setLoading(false);
     }
@@ -162,26 +201,29 @@ export default function SignInPage() {
                 required
               />
             </Field>
-            <Field
-              id="password"
-              label={activeTab === "signup" ? "Password (at least 8 characters)" : "Password"}
-            >
+            <Field id="password" label="Password">
               <Input
                 id="password"
                 name="password"
                 minLength={activeTab === "signup" ? 8 : undefined}
+                aria-describedby={activeTab === "signup" ? "password-rules" : undefined}
                 type="password"
                 autoComplete={activeTab === "signin" ? "current-password" : "new-password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
               />
+              {activeTab === "signup" && (
+                <p id="password-rules" className="text-sm text-muted-foreground">
+                  {passwordGuidance}
+                </p>
+              )}
             </Field>
             {activeTab === "signup" && (
               <Field id="confirm-password" label="Confirm password">
                 <Input
                   id="confirm-password"
-                  name="confirmPassword"
+                  name="confirm"
                   type="password"
                   autoComplete="new-password"
                   value={confirmPassword}
@@ -211,6 +253,11 @@ export default function SignInPage() {
               >
                 {notice.text}
               </p>
+            )}
+            {unconfirmed && (
+              <Button type="button" variant="outline" className="w-full" disabled={loading} onClick={resendConfirmation}>
+                Send a new link
+              </Button>
             )}
             <Button type="submit" size="lg" className="w-full" disabled={!configured || loading}>
               {loading && <LoaderCircle className="animate-spin" />}

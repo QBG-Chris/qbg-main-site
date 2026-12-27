@@ -7,6 +7,8 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { authErrorText } from "@/lib/auth-messages";
+import { passwordError, passwordGuidance } from "@/lib/salon/password";
 
 const invalidLink = "This link is invalid or expired. Request a new one and open it in the same browser.";
 type Step = "checking" | "request" | "sent" | "update" | "done";
@@ -79,9 +81,9 @@ export default function ResetPasswordPage() {
         if (error) throw error;
         setStep("sent");
       } else if (step === "update") {
-        const password = String(fields.get("password"));
-        if (password !== fields.get("confirm")) {
-          setError("Passwords do not match.");
+        const invalid = passwordError(fields);
+        if (invalid) {
+          setError(invalid);
           return;
         }
         const { data } = await supabase.auth.getUser();
@@ -90,17 +92,20 @@ export default function ResetPasswordPage() {
           setStep("request");
           return;
         }
-        const { error } = await supabase.auth.updateUser({ password });
+        const { error } = await supabase.auth.updateUser({ password: String(fields.get("password")) });
         if (error) throw error;
         setStep("done");
         const { error: signOutError } = await supabase.auth.signOut();
         if (signOutError) setError("Please sign out of your account before signing back in.");
       }
-    } catch {
+    } catch (error) {
       setError(
-        step === "request"
-          ? "We couldn’t send a link. Wait a moment and try again."
-          : "We couldn’t update your password. Try a new password or request another link.",
+        authErrorText(
+          error,
+          step === "request"
+            ? "We couldn’t send a link. Check your connection and try again."
+            : "We couldn’t update your password. Check your connection and try again.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -143,15 +148,19 @@ export default function ResetPasswordPage() {
                   {updating ? (
                     <>
                       <div className="space-y-2">
-                        <Label htmlFor="new-password">New password (at least 8 characters)</Label>
+                        <Label htmlFor="new-password">New password</Label>
                         <Input
                           type="password"
                           id="new-password"
                           name="password"
                           autoComplete="new-password"
                           minLength={8}
+                          aria-describedby="new-password-rules"
                           required
                         />
+                        <p id="new-password-rules" className="text-sm text-muted-foreground">
+                          {passwordGuidance}
+                        </p>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="confirm-password">Confirm new password</Label>
