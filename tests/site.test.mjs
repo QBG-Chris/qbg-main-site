@@ -1802,10 +1802,25 @@ test("the text demo sends what BlendIQ sends by default", () => {
   );
   // From AppointmentSmsType in the app's appointment_sms.dart.
   assert.deepEqual(appointmentTextTypes.map(({ template }) => fillMessage(template, "example")), [
-    "Hi Maya, Jordan booked an appointment for you on Tuesday, Nov. 10th at 2:30 PM. Contact your stylist with any questions.",
-    "Hi Maya Chen, your online booking request has been confirmed! See you on Tuesday, Nov. 10th at 2:30 PM.",
-    "Hi Maya, your appointment on Tuesday, Nov. 10th at 2:30 PM has been canceled. Please contact your stylist to rebook.",
-    "Hi Maya, your appointment has been rescheduled to Tuesday, Nov. 10th at 2:30 PM.",
+    "Hi Dana, Maya booked an appointment for you on Tuesday, Jan. 12th at 10:00 AM. Contact your stylist with any questions.",
+    "Hi Dana Kowalski, your online booking request has been confirmed! See you on Tuesday, Jan. 12th at 10:00 AM.",
+    "Hi Dana, your appointment on Tuesday, Jan. 12th at 10:00 AM has been canceled. Please contact your stylist to rebook.",
+    "Hi Dana, your appointment has been rescheduled to Tuesday, Jan. 12th at 10:00 AM.",
   ]);
   for (const { template } of appointmentTextTypes) assert.ok(messageLength(template) <= smsCharacterLimit);
+});
+
+test("the level calculator demo mixes what BlendIQ mixes", () => {
+  const { mixLevels } = importTS("components/blendiq/hair-levels.ts");
+  const mix = (...levels) => {
+    const { lowGrams, highGrams, lowPercent, highPercent } = mixLevels(...levels);
+    return [lowGrams, highGrams, lowPercent, highPercent];
+  };
+  // From LevelCalculatorService in the app's level_calculator_service.dart.
+  assert.deepEqual(mix(5, 6, 8, 60), [40, 20, 67, 33]);
+  // Neighbors in one category are an even mix, even among the darkest levels.
+  assert.deepEqual(mix(4, 5, 6, 60), [30, 30, 50, 50]);
+  assert.deepEqual(mix(1, 2, 3, 50), [25, 25, 50, 50]);
+  // Otherwise a dark low level counts for a fifth less.
+  assert.deepEqual(mix(2, 5, 8, 60), [24, 36, 40, 60]);
 });

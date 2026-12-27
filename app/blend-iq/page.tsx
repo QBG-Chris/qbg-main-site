@@ -1,13 +1,19 @@
-import { PRO_MONTHLY_PRICE } from "@/lib/plan";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Check, Smartphone } from "lucide-react";
+import { ArrowRight, Check, Plus } from "lucide-react";
 import AppointmentTexts from "@/components/blendiq/appointment-texts";
-import FeatureShowcaseCard from "@/components/blendiq/feature_showcase";
-import ClientSmsConfiguration from "@/components/blendiq/sms_configuration";
+import BookingPageDemo from "@/components/blendiq/booking-page-demo";
+import DayDemo from "@/components/blendiq/day-demo";
+import { ClientVaultPreview, DashboardPreview } from "@/components/blendiq/hero-screens";
+import LevelBands from "@/components/blendiq/level-bands";
+import LevelCalculator from "@/components/blendiq/level-calculator";
+import TeamCalendarPreview from "@/components/blendiq/team-calendar-preview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PRO_MONTHLY_PRICE } from "@/lib/plan";
 import { createPageMetadata } from "@/lib/seo";
+import { cn } from "@/lib/utils";
+import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
 
 export const metadata = createPageMetadata({
   title: "BlendIQ Salon Business Software",
@@ -15,123 +21,190 @@ export const metadata = createPageMetadata({
     "Simplify booking, client notes, formulas, finances, inventory, and reminders with salon software designed for independent beauty professionals.",
   path: "/blend-iq",
 });
-const platforms = [["apple_logo.png", "Apple"], ["android_logo.png", "Android"], ["windows_logo.png", "Windows"], ["chrome_logo.png", "Web"], ["macOS_logo.png", "macOS"]] as const;
+
+const sectionClass = "py-16 sm:py-20 lg:py-28";
+const leadClass = "text-lg leading-8 text-pretty text-muted-foreground";
+
+const proFeatures = [
+  "Appointment book and waitlist",
+  "Online booking page",
+  "Client vault",
+  "Unlimited texts",
+  "Unlimited storage",
+  "Backbar Butler",
+  "Finance tracker",
+  "Consultation forms and service maps",
+  "Team calendar",
+];
+const freeFeatures = ["Level calculator", "Formula selector"];
+
+const questions = [
+  ["Is BlendIQ out yet?", "It’s in beta, and applications are open. Beta testers use it in their own salon and tell us what to fix."],
+  ["What does it run on?", "iPhone, Android, Windows, Mac and the web. You sign in with the same account everywhere."],
+  ["Do my clients need an account to book?", "No. They open your link, choose a service and time, and send a request."],
+  ["Do texts cost extra?", "No. Appointment texts and reminders are unlimited with Pro."],
+  ["Can I take my data with me if I leave?", "Yes. Export your clients, appointments, backbar, bookings and finances as spreadsheets from Settings."],
+];
+
+function ApplyButton({ className }: { className?: string }) {
+  return (
+    <Button asChild size="lg" className={cn("h-13 rounded-full font-bold", className)}>
+      <Link href="/blend-iq/get-beta-access">
+        Apply for beta access
+        <ArrowRight />
+      </Link>
+    </Button>
+  );
+}
+
+function FeatureList({ features, className }: { features: string[]; className?: string }) {
+  return (
+    <ul className={cn("space-y-3 font-medium", className)}>
+      {features.map((feature) => (
+        <li key={feature} className="flex items-start gap-3">
+          <Check aria-hidden="true" className="mt-0.75 size-4.5 shrink-0 text-primary" />
+          {feature}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function BlendIqPage() {
   return (
     <main>
-      <section className="qbg-section relative isolate overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[34rem] w-[60rem] max-w-[140vw] -translate-x-1/2 rounded-full bg-primary/12 blur-3xl" />
-        <div aria-hidden="true" className="qbg-dots pointer-events-none absolute inset-0 -z-10 opacity-60" />
-        <div className="flex flex-col lg:flex-row items-center justify-center">
-          <div className="flex flex-col items-center text-center">
-            <Badge variant="outline" className="qbg-rise backdrop-blur">
-              <span className="mr-2 size-1.5 rounded-full bg-primary" aria-hidden="true" />
-              Now accepting beta applications
-            </Badge>
-            <p className="qbg-gradient-text qbg-rise mt-6 text-6xl font-black tracking-[-0.07em] [--rise-delay:80ms] sm:text-8xl">
-              BlendIQ
-            </p>
-            <h1 className="qbg-rise mx-auto mt-6 max-w-4xl text-balance px-5 text-4xl font-bold tracking-tight [--rise-delay:160ms] sm:text-6xl">
-              The business side of beauty, finally simplified
+      <section className="overflow-hidden">
+        <div className="qbg-container pt-10 pb-10 sm:pt-14 lg:pt-16 lg:pb-14">
+          <div className="qbg-rise flex flex-wrap items-center gap-3">
+            <Image src={blendiqIcon} alt="" className="size-11" loading="eager" />
+            <p className="text-2xl font-extrabold tracking-tight">BlendIQ</p>
+            <Badge variant="outline" className="ml-1">Beta applications are open</Badge>
+          </div>
+          <div className="mt-7 grid items-end gap-x-12 gap-y-7 lg:mt-9 xl:grid-cols-[minmax(0,1fr)_28.5rem]">
+            <h1 className="qbg-rise max-w-3xl text-[min(2.75rem,10.6vw)] leading-none font-extrabold tracking-[-0.045em] text-balance [--rise-delay:80ms] sm:text-6xl lg:text-7xl xl:text-[5.25rem]">
+              Everything behind the chair, in one app.
             </h1>
-            <p className="qbg-rise mx-auto mt-6 max-w-2xl px-6 text-lg leading-8 text-muted-foreground [--rise-delay:240ms]">
-              Built for solo and commission beauty professionals who want capable tools without the clutter, surprise fees, or desk-job learning curve.
-            </p>
-            <div className="qbg-rise mt-9 flex flex-wrap justify-center gap-3 px-5 [--rise-delay:320ms]">
-              <Button asChild size="lg" className="rounded-full shadow-lg shadow-primary/25">
-                <Link href="/blend-iq/get-beta-access">
-                  Apply for beta access
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-full">
-                <a href="#appointment-texts">Try the text builder</a>
-              </Button>
-              <Button asChild size="lg" variant="ghost" className="rounded-full">
-                <a href="#features">Explore features</a>
-              </Button>
+            <div className="qbg-rise max-w-[28.5rem] [--rise-delay:160ms]">
+              <p className={leadClass}>
+                BlendIQ handles online booking, client formulas, texts, backbar and your numbers. It’s made for independent and
+                commission stylists, and all of it is {PRO_MONTHLY_PRICE} a month.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <ApplyButton className="px-5.5" />
+                <Button asChild size="lg" variant="outline" className="h-13 rounded-full px-5 font-semibold">
+                  <a href="#features">See a day in BlendIQ</a>
+                </Button>
+              </div>
             </div>
           </div>
         </div>
+
+        <div className="relative overflow-hidden pt-10 pb-18 md:pt-14 lg:pb-20">
+          <LevelBands numbered />
+          <div className="qbg-container qbg-rise relative flex justify-center gap-7 [--rise-delay:420ms]">
+            <DashboardPreview className="flex-1 max-lg:hidden" />
+            <ClientVaultPreview className="lg:max-xl:hidden" />
+          </div>
+        </div>
       </section>
 
-      <section
-        id="features"
-        className="qbg-section scroll-mt-24 border-y border-border bg-card/60">
+      {/* This section stays dark in every theme. */}
+      <section id="features" aria-labelledby="features-title" className={cn(sectionClass, "scroll-mt-18 bg-[#1e131c] text-white dark:bg-[#120d11]")}>
         <div className="qbg-container">
-          <div data-reveal className="mx-auto mb-12 max-w-2xl text-center">
-            <h2 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">
-              Built for solo & commission beauty professionals
-            </h2>
-            <p className="mt-5 text-lg text-muted-foreground">
-              Move between the parts of your business without moving between a dozen apps.
+          <div data-reveal className="mb-10 lg:mb-14">
+            <h2 id="features-title" className="blendiq-heading">A Tuesday with BlendIQ</h2>
+            <p className="mt-5 max-w-xl text-lg leading-8 text-pretty text-white/75">
+              Follow Maya from the first booking request to the last checkout. Pick a time to see what’s on the screen.
             </p>
           </div>
-          <div data-reveal className="[--reveal-delay:100ms]"><FeatureShowcaseCard /></div>
+          <div data-reveal className="[--reveal-delay:100ms]"><DayDemo /></div>
         </div>
       </section>
 
-      <section className="qbg-section">
-        <div className="qbg-container grid items-center gap-12 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
-          <div data-reveal>
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary">
-              <Smartphone />
-            </span>
-            <h2 className="mt-5 text-4xl font-bold tracking-tight">
-              Client reminders without counting every text.
-            </h2>
-            <p className="mt-5 text-lg leading-8 text-muted-foreground">
-              Keep clients in the loop with configurable appointment messages and unlimited SMS reminders included with Pro.
-            </p>
-            <ul className="mt-6 space-y-3 text-sm">
-              {["Appointment-created confirmations", "Flexible reminder timing", "Clear client communication"].map((item) =>
-                <li key={item} className="flex items-center gap-3">
-                  <Check className="size-4 text-primary" />{item}
-                </li>
-              )}
-            </ul>
-          </div>
-          <div data-reveal className="min-w-0 [--reveal-delay:120ms]"><ClientSmsConfiguration appointmentCreationEnabled remindersEnabled reminderLeadDays={3} /></div>
-        </div>
+      <section id="level-calculator" aria-labelledby="level-calculator-title" className={cn(sectionClass, "scroll-mt-18")}>
+        <div className="qbg-container"><LevelCalculator /></div>
       </section>
 
       <AppointmentTexts />
 
-      <section className="qbg-section border-t border-border">
+      <section aria-labelledby="booking-page-title" className={sectionClass}>
+        <div className="qbg-container"><BookingPageDemo /></div>
+      </section>
+
+      <section aria-labelledby="team-title" className={cn(sectionClass, "border-t border-border bg-card/60")}>
         <div className="qbg-container">
-          <div data-snow="card" data-reveal className="relative isolate overflow-hidden rounded-[2rem] bg-card px-4 py-12 text-center text-card-foreground shadow-2xl shadow-black/5 ring-1 ring-border sm:px-12 sm:py-20 dark:shadow-black/40">
-            <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 -z-10 h-72 w-[48rem] max-w-[160%] -translate-x-1/2 -translate-y-1/3 rounded-full bg-primary/25 blur-3xl" />
-            <p className="text-sm font-bold uppercase tracking-[0.22em] text-primary">
-              BlendIQ Pro
+          <div data-reveal className="flex flex-wrap items-end justify-between gap-x-16 gap-y-5">
+            <h2 id="team-title" className="blendiq-heading max-w-xl">Room for the whole salon</h2>
+            <p className={cn(leadClass, "max-w-lg")}>
+              The front desk can book for your stylists from one calendar. Owners and managers see sales. Booth renters keep their
+              book private, and the team only sees when they’re busy.
             </p>
-            <h2 className="mt-4 text-5xl font-bold tracking-tight sm:text-6xl">
-              {PRO_MONTHLY_PRICE} <span className="text-xl font-normal tracking-normal text-muted-foreground">/ month</span>
-            </h2>
-            <p className="mx-auto mt-5 max-w-xl text-lg text-muted-foreground">
-              All core tools, unlimited storage, and unlimited SMS notifications in one straightforward membership.
-            </p>
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              {platforms.map(([image, label]) =>
-                <span key={image} className="flex size-14 items-center justify-center rounded-2xl bg-muted ring-1 ring-border">
-                  <Image
-                    src={`https://srsntfksbi7e9pli.public.blob.vercel-storage.com/images/blendiq/${image}`}
-                    alt={label}
-                    width={44}
-                    height={44}
-                    className="size-8 object-contain invert dark:invert-0"
-                  />
-                </span>
-              )}
-            </div>
-            <Button asChild size="lg" className="mt-10 rounded-full px-4 text-sm sm:px-6 sm:text-base shadow-lg shadow-primary/30">
-              <Link href="/blend-iq/get-beta-access">
-                Apply for beta access
-                <ArrowRight
-                />
-              </Link>
-            </Button>
           </div>
+          <div data-reveal className="mt-10 [--reveal-delay:100ms] lg:mt-12"><TeamCalendarPreview /></div>
+
+          <div data-reveal className="mt-16 grid gap-x-16 gap-y-6 border-t border-border pt-12 lg:mt-24 lg:grid-cols-2 lg:pt-16">
+            <h2 className="max-w-md text-3xl leading-[1.1] font-extrabold tracking-[-0.03em] text-balance sm:text-4xl lg:text-5xl">
+              Bring your clients with you
+            </h2>
+            <div className="space-y-4.5 text-lg leading-8 text-pretty">
+              <p>
+                Import clients, appointments, sales history, products, services and expenses from a GlossGenius, Vagaro, Square,
+                BackbarPro, Boulevard, Fresha or Booksy export, or from any spreadsheet.
+              </p>
+              <p className="text-muted-foreground">
+                You check the columns and review everything before it’s saved. If it doesn’t look right, undo it.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="pricing" aria-labelledby="pricing-title" className={cn(sectionClass, "scroll-mt-18 border-t border-border")}>
+        <div className="qbg-container">
+          <h2 data-reveal id="pricing-title" className="blendiq-heading">One plan with everything in it</h2>
+          <div className="mt-10 grid grid-cols-1 gap-5 lg:mt-12 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {/* The dark theme's colors in every theme. */}
+            <div data-snow="card" data-reveal className="dark grid gap-x-14 gap-y-9 rounded-[2rem] bg-[#1e131c] p-7 text-white ring-1 ring-white/10 sm:p-10 md:grid-cols-2 lg:p-12">
+              <div>
+                <h3 className="text-xl font-bold">BlendIQ Pro</h3>
+                <p className="mt-2 text-6xl font-extrabold tracking-[-0.05em] tabular-nums xl:text-7xl">{PRO_MONTHLY_PRICE}</p>
+                <p className="mt-2 text-lg text-white/75">a month</p>
+                <ApplyButton className="mt-8" />
+              </div>
+              <FeatureList features={proFeatures} />
+            </div>
+            <div data-snow="card" data-reveal className="rounded-[2rem] border border-border bg-card p-7 text-card-foreground [--reveal-delay:100ms] sm:p-10">
+              <h3 className="text-xl font-bold">Free</h3>
+              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em]">$0</p>
+              <p className="mt-2 text-lg text-muted-foreground">forever</p>
+              <FeatureList features={freeFeatures} className="mt-7" />
+            </div>
+          </div>
+
+          <div className="mt-16 grid gap-x-16 gap-y-8 lg:mt-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+            <h2 data-reveal className="text-3xl leading-[1.1] font-extrabold tracking-[-0.03em] sm:text-4xl lg:text-5xl">Before you apply</h2>
+            <div data-reveal className="divide-y divide-border border-y border-border [--reveal-delay:100ms]">
+              {questions.map(([question, answer], index) => (
+                <details key={question} open={index === 0} className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-5 rounded-lg py-5.5 text-lg font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                    {question}
+                    <Plus aria-hidden="true" className="size-5.5 shrink-0 text-primary transition-transform group-open:rotate-45" />
+                  </summary>
+                  <p className="pr-10 pb-6 text-lg leading-8 text-muted-foreground">{answer}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="apply-title" className="relative overflow-hidden px-5 py-16 sm:py-20 lg:py-24">
+        <LevelBands />
+        <div data-snow="card" data-reveal className="relative mx-auto flex max-w-3xl flex-col items-center gap-5 rounded-[2rem] bg-background px-6 py-12 text-center sm:px-14 sm:py-16">
+          <Image src={blendiqIcon} alt="" className="size-18" />
+          <h2 id="apply-title" className="blendiq-heading">Try it behind your own chair</h2>
+          <p className={cn(leadClass, "max-w-md")}>Tell us about your salon and we’ll be in touch about beta access.</p>
+          <ApplyButton className="mt-2 px-7" />
         </div>
       </section>
     </main>
