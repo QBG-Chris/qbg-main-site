@@ -153,7 +153,7 @@ export default function AppointmentTextEditor() {
   }
 
   return (
-    <div data-snow="card" className="overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-2xl shadow-black/5 dark:shadow-black/40">
+    <div className="overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-2xl shadow-black/5 dark:shadow-black/40">
       <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-4 py-3.5 sm:px-6">
         {openType ? (
           <button
@@ -335,9 +335,9 @@ function MessageEditor({ type, parts, onChange }: MessageEditorProps) {
   return (
     <div className="space-y-5 p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300 sm:p-6">
       <div>
-        <h3 data-view-heading tabIndex={-1} className="text-xl font-bold tracking-tight outline-none sm:text-2xl">
+        <h4 data-view-heading tabIndex={-1} className="text-xl font-bold tracking-tight outline-none sm:text-2xl">
           {type.title}
-        </h3>
+        </h4>
         <p id="appointment-text-help" className="mt-1.5 text-sm leading-6 text-muted-foreground">
           {type.description} Place your cursor where you want a variable and choose one below.
         </p>
@@ -414,7 +414,7 @@ function MessageEditor({ type, parts, onChange }: MessageEditorProps) {
       </fieldset>
 
       <div className="rounded-xl border border-border bg-background p-3 sm:p-4">
-        <h4 className="text-center text-xs font-medium text-muted-foreground">Text Message · SMS preview</h4>
+        <h5 className="text-center text-xs font-medium text-muted-foreground">Text Message · SMS preview</h5>
         {preview.trim() ? (
           <p className="mt-3 ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-sm bg-blendiq-sms px-3.5 py-2.5 text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-white">
             {preview}

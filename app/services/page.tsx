@@ -83,7 +83,7 @@ export default function ServicesPage() {
         <div className="qbg-container relative grid gap-12 py-20 sm:py-24 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-end lg:py-32">
           <div className="max-w-4xl">
             <p className="qbg-eyebrow qbg-rise">What we do</p>
-            <h1 className="qbg-rise mt-5 text-5xl [--rise-delay:80ms] font-bold tracking-[-0.05em] sm:text-6xl lg:text-7xl">
+            <h1 className="qbg-title qbg-rise mt-5 [--rise-delay:80ms]">
               Education that keeps the beauty industry{" "}
               <span className="qbg-pink-gradient-text">moving forward.</span>
             </h1>
@@ -98,7 +98,7 @@ export default function ServicesPage() {
             aria-label="Services on this page"
             className="qbg-rise border-l-2 border-primary/25 pl-6 [--rise-delay:240ms]"
           >
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="qbg-eyebrow text-muted-foreground">
               Explore services
             </p>
             <ol className="mt-5 space-y-4 text-sm font-semibold">
@@ -140,7 +140,7 @@ export default function ServicesPage() {
               <div className="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary">
                 <GraduationCap className="size-6" />
               </div>
-              <h2 className="mt-6 text-4xl font-bold tracking-[-0.04em] sm:text-5xl">
+              <h2 className="qbg-heading mt-6">
                 Education
               </h2>
               <p className="mt-5 text-lg leading-8 text-muted-foreground">
@@ -152,10 +152,10 @@ export default function ServicesPage() {
           </div>
 
           <div className="mt-12 grid gap-6 lg:grid-cols-2">
-            <article data-snow="card" data-reveal className="rounded-4xl border border-border bg-card p-7 shadow-sm sm:p-9">
+            <article data-snow="card" data-reveal className="rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-9">
               <div className="flex items-start justify-between gap-5">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+                  <p className="qbg-eyebrow">
                     Learn together
                   </p>
                   <h3 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
@@ -195,10 +195,10 @@ export default function ServicesPage() {
               </Button>
             </article>
 
-            <article data-snow="card" data-reveal className="relative overflow-hidden rounded-4xl border border-border bg-card p-7 text-card-foreground shadow-sm [--reveal-delay:120ms] sm:p-9">
+            <article data-snow="card" data-reveal className="relative overflow-hidden rounded-3xl border border-border bg-card p-7 text-card-foreground shadow-sm [--reveal-delay:120ms] sm:p-9">
               <div className="relative">
                 <div className="-mx-7 -mt-7 mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-orange-100 px-7 py-3 text-orange-950 sm:-mx-9 sm:-mt-9 sm:mb-9 sm:px-9 dark:bg-orange-300">
-                  <span className="text-xs font-bold uppercase tracking-[0.2em]">
+                  <span className="qbg-eyebrow text-orange-950">
                     Coming soon
                   </span>
                   <span className="text-xs text-orange-950/75">
@@ -207,7 +207,7 @@ export default function ServicesPage() {
                 </div>
                 <div className="flex items-start justify-between gap-5">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+                    <p className="qbg-eyebrow">
                       Learn on your time
                     </p>
                     <h3 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
@@ -258,7 +258,7 @@ export default function ServicesPage() {
             <div className="mt-10 flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary">
               <PenTool className="size-6" />
             </div>
-            <h2 className="mt-6 text-4xl font-bold tracking-[-0.04em] sm:text-5xl">
+            <h2 className="qbg-heading mt-6">
               Program development
             </h2>
             <p className="mt-5 text-lg leading-8 text-muted-foreground">
@@ -272,7 +272,7 @@ export default function ServicesPage() {
             </p>
           </div>
 
-          <div data-reveal className="grid gap-px overflow-hidden rounded-[2rem] border border-border bg-border [--reveal-delay:120ms] sm:grid-cols-2">
+          <div data-reveal className="grid gap-px overflow-hidden rounded-3xl border border-border bg-border [--reveal-delay:120ms] sm:grid-cols-2">
             {programFeatures.map((feature, index) => (
               <article key={feature.title} className="bg-background p-7 transition-colors hover:bg-card sm:p-8">
                 <div className="flex items-center justify-between gap-4">
@@ -301,16 +301,16 @@ export default function ServicesPage() {
 
       <section className="qbg-section">
         <div className="qbg-container">
-          <div data-reveal className="relative overflow-hidden rounded-[2rem] bg-primary px-7 py-12 text-primary-foreground sm:px-12 sm:py-14 lg:flex lg:items-end lg:justify-between lg:gap-12">
+          <div data-reveal className="relative overflow-hidden rounded-3xl bg-primary px-7 py-12 text-primary-foreground sm:px-12 sm:py-14 lg:flex lg:items-end lg:justify-between lg:gap-12">
             <div
               aria-hidden="true"
               className="absolute -right-12 -top-24 size-72 rounded-full border-[3rem] border-white/10"
             />
             <div className="relative max-w-2xl">
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-primary-foreground">
+              <p className="qbg-eyebrow text-primary-foreground">
                 Let’s build what’s next
               </p>
-              <h2 className="mt-4 text-3xl font-bold tracking-[-0.035em] sm:text-4xl">
+              <h2 className="qbg-heading mt-4">
                 Looking for education that fits your learners?
               </h2>
               <p className="mt-4 leading-7 text-primary-foreground">

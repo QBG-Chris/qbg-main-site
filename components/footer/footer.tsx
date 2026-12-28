@@ -7,6 +7,7 @@ const explore = [
   ["About", "/about"],
   ["Salon", "/salon"],
   ["BlendIQ", "/blend-iq"],
+  ["BlendIQ plans", "/blend-iq/compare-plans"],
   ["Services", "/services"],
   ["Class pricing", "/class-pricing-guide"],
   ["Contact", "/contact"],
@@ -70,7 +71,7 @@ export default function Footer() {
           </div>
         </div>
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">Explore</h2>
+          <h2 className="qbg-eyebrow text-muted-foreground">Explore</h2>
           <ul className="mt-4 space-y-3 text-sm">
             {explore.map(([label, href]) => (
               <li key={href}>
@@ -82,7 +83,7 @@ export default function Footer() {
           </ul>
         </div>
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">Legal</h2>
+          <h2 className="qbg-eyebrow text-muted-foreground">Legal</h2>
           <ul className="mt-4 space-y-3 text-sm">
             <li>
               <Link href="/privacy-policy" className={linkClass}>

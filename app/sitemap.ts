@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/educators`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/class-pricing-guide`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/blend-iq`, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/blend-iq/compare-plans`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/blend-iq/get-beta-access`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/about`, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/contact`, changeFrequency: "yearly", priority: 0.6 },

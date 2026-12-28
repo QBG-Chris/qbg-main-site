@@ -26,7 +26,7 @@ export function accentFromHue(hue: number) {
 // The ends are inset by half the thumb, so the color under its center is the one chosen.
 const inset = "0.9375rem";
 const stops = Array.from({ length: 25 }, (_, index) => accentFromHue(index * 15).color);
-const spectrum = `linear-gradient(to right, ${stops[0]} ${inset}, ${stops.slice(1, -1).join(", ")}, ${stops[24]} calc(100% - ${inset}))`;
+export const spectrum = `linear-gradient(to right, ${stops[0]} ${inset}, ${stops.slice(1, -1).join(", ")}, ${stops[24]} calc(100% - ${inset}))`;
 const hueNames = ["Red", "Orange", "Yellow", "Lime", "Green", "Mint", "Cyan", "Sky blue", "Blue", "Violet", "Magenta", "Pink"];
 
 export default function AccentColorBar({ hue, onChange }: { hue: number; onChange: (hue: number) => void }) {

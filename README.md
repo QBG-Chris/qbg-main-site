@@ -17,19 +17,31 @@ redirect URL list. Email recovery links should open in the browser that requeste
 the reset. The proxy exchanges the authorization code and persists the session.
 Older BlendIQ links with a recovery token pair are still supported.
 
-BlendIQ checkout uses the active USD monthly price with lookup key `pro_monthly`.
-Keep the price in `lib/plan.ts` aligned with Stripe. Subscribe
+BlendIQ checkout uses the active USD prices with the lookup keys `plus-monthly`,
+`plus-yearly`, `pro-monthly` and `pro-yearly`, with a product for each plan. Keep the
+prices in `lib/plan.ts` aligned with Stripe: a plan whose price differs isn't sold.
+Paying yearly is offered once both yearly amounts there are filled in. Subscribe
 `/api/stripe/webhook` to `checkout.session.completed`,
 `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.paid`.
 Keep the Supabase service key on the server for verified webhook writes and
 salon account administration and billing. The shared `Subscriptions` table
 has a unique constraint on `user_id`.
 
-BlendIQ unlocks Pro from that row: `tier` is `pro`, `status` is `active`, and
-`expires_at` is empty or in the future. Beta and gifted plans set `expires_at`.
-Checkout clears it, because a paid plan ends through its Stripe status. The
-booking site follows the same rule. The app shows the price in
-`blend_iq/lib/src/widgets/subscription_gate.dart`, so change it there too.
+BlendIQ unlocks a plan from that row: `tier` is `plus` or `pro`, `status` is
+`active`, and `expires_at` is empty or in the future. Beta and gifted plans set
+`expires_at`. Checkout clears it, because a paid plan ends through its Stripe
+status. The database decides which plan counts, for the app and the booking site too
+(BlendIQ's `20261228180000_plans.sql`). The app shows the prices in
+`blend_iq/lib/src/widgets/subscription_gate.dart` and `teamPrice` in
+`blend_iq/lib/src/services/subscription_service.dart`, so change them there too.
+
+People change plans on `/account/billing`, and choose there to pay monthly or yearly.
+`planMoves` in `lib/plan.ts` has the rules. Moving up to Pro or to a year starts right
+away and is charged the amount they were shown. A new year starts that day, with the
+rest of the old period taken off. Moving down to Plus or to months waits for the
+period they've paid for to end, with a Stripe subscription schedule. Going from Pro
+monthly to Plus yearly, or from Plus yearly to Pro monthly, takes two steps. Salons
+always pay for their team monthly.
 
 ### Payments stay on this site
 
@@ -149,6 +161,40 @@ person's access token, and the route reads the invitation as that person.
 The shared Blend IQ project already has the limits, from
 `supabase/migrations/20261225060029_invitation_emails.sql`. On a matching database,
 apply it after `teams`. Without it, nothing is emailed.
+
+### Salons that pay for their team
+
+The owner or a manager can pay for everyone's BlendIQ Pro at
+`/account/organizations/[organizationId]/billing`. The salon has its own Stripe
+customer, and one subscription with a seat for each person on the team. Its metadata
+`qbg_team` holds the organization's ID, and the webhook never saves it as one person's
+plan.
+
+`settleSalonPlan` in `lib/salon-plans.ts` makes the bill match the team and saves it in
+`salon_plans`. It also stops the plans that people on the team pay for themselves from
+renewing, and emails them. It runs from the webhook, after someone joins or leaves on
+this site, when the app calls `POST /api/salon-plans`, and once a day from `vercel.json`
+for anything that was missed. The daily run needs `CRON_SECRET`.
+
+Apply BlendIQ's `supabase/migrations/20261228220000_salon_plans.sql` first. Until then,
+that billing page says it's unavailable.
+
+## Client emails from BlendIQ
+
+Texts that BlendIQ sends are part of Pro. On Free and Plus, the app asks
+`app/api/client-email/route.ts` to email a client about their appointment, with the same
+SMTP variables. It sends the stylist's access token, and the route reads the appointment
+as that stylist. `lib/client-emails.ts` writes the whole email from the saved appointment.
+Answers go to the address on the stylist's booking page, if they show one.
+
+The database limits these emails, over any 24 hours, to 6 for one client, 60 from one
+stylist and 500 in total. The limits are in BlendIQ's
+`supabase/migrations/20261228190000_client_emails.sql`. Until that is applied, nothing is
+emailed. Check that the Resend plan allows for the total.
+
+When a stylist shares their book with someone, the app asks
+`app/api/share-email/route.ts` to email the invitation. It counts toward the same limits
+as team invitations, and needs BlendIQ's `20261228210000_book_sharing.sql`.
 
 ### Business dashboard
 

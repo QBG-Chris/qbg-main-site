@@ -4,6 +4,8 @@
 
 @custom-variant dark (&:is(.dark *, .christmas *));
 @custom-variant christmas (&:is(.christmas *));
+/* Inside a card that's under the pointer, focused or, without a pointer, mid-screen. */
+@custom-variant live (&:is(.live-card:hover *, .live-card:has(:focus-visible) *, .live-card[data-live] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -39,10 +41,18 @@
   --radius-xl: calc(var(--radius) * 1.35);
   --radius-2xl: calc(var(--radius) * 1.75);
   --radius-3xl: calc(var(--radius) * 2.2);
+  /* Overshoots a little, then settles. */
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* Stops at each of a day's six moments. */
+  --ease-day: linear(0, 0 6%, 0.2 14%, 0.2 25%, 0.4 33%, 0.4 44%, 0.6 52%, 0.6 63%, 0.8 71%, 0.8 82%, 1 92%, 1);
+  --animate-snip: snip 0.45s ease-in-out 3;
+  --animate-demo-dot: demo-dot 0.8s ease-in-out infinite;
+  --animate-demo-hop: demo-hop 0.6s ease-in-out;
+  --animate-demo-ring: demo-ring 0.9s ease-in-out 0.45s;
 }
 
 :root {
-  --font-qbg-sans: "Avenir Next", Avenir, Montserrat, Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-qbg-sans: "Avenir Next", Avenir, var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
   --background: oklch(0.986 0.008 345);
   --foreground: oklch(0.205 0.025 334);
   --card: oklch(1 0 0);
@@ -137,8 +147,13 @@
 @layer utilities {
   .qbg-container { @apply mx-auto w-full max-w-7xl px-5 sm:px-8; }
   .qbg-section { @apply py-12 sm:py-16 lg:py-20; }
-  .qbg-eyebrow { @apply text-xs font-bold uppercase tracking-[0.24em] text-primary; }
-  .qbg-gradient-text { @apply bg-linear-to-r from-primary via-pink-600 to-amber-700 bg-clip-text text-transparent dark:via-pink-400 dark:to-amber-400; }
+  /* The size of every page's title and of its sections' headings. BlendIQ's pages use a heavier weight. */
+  .qbg-title, .blendiq-title { @apply text-[clamp(2rem,10vw,3rem)] font-bold leading-[1.05] tracking-[-0.04em] text-balance xl:text-6xl; }
+  .qbg-heading, .blendiq-heading { @apply text-4xl font-bold leading-[1.08] tracking-[-0.035em] text-balance sm:text-5xl; }
+  .blendiq-title, .blendiq-heading { @apply font-extrabold; }
+  /* The small label above a heading. Pink, unless it has a text color of its own. */
+  .qbg-eyebrow { @apply text-xs font-bold uppercase tracking-[0.24em]; }
+  :where(.qbg-eyebrow) { @apply text-primary; }
   .qbg-pink-gradient-text { @apply bg-linear-to-r from-pink-600 to-pink-700 bg-clip-text text-transparent dark:from-pink-400 dark:to-pink-500; }
 
   /* Soft brand-colored light behind hero areas. Purely decorative. */
@@ -162,7 +177,7 @@
   }
   .christmas .qbg-dots { display: none; }
 
-  .blendiq-heading { @apply text-4xl font-extrabold leading-[1.06] tracking-[-0.035em] text-balance sm:text-5xl xl:text-6xl; }
+  .blendiq-demo-heading { @apply max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.03em] text-balance sm:text-4xl xl:text-5xl; }
 
   /* Fine strands over a hair color. */
   .blendiq-strands {
@@ -223,6 +238,83 @@
 @keyframes blendiq-grow {
   from { transform: scaleY(0); }
 }
+
+@keyframes snip {
+  50% { rotate: 2deg; }
+}
+@keyframes demo-dot {
+  0%, 60%, 100% { translate: 0; }
+  30% { translate: 0 -0.3rem; }
+}
+@keyframes demo-hop {
+  50% { translate: 0 -2.25rem; }
+}
+@keyframes demo-ring {
+  0%, 100% { rotate: 0deg; }
+  15%, 45%, 75% { rotate: 16deg; }
+  30%, 60%, 90% { rotate: -14deg; }
+}
+
+/* A number the browser can animate, so one transition recolors a whole booking page. */
+@property --demo-hue {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 335;
+}
+
+/* Opening a card (components/motion/expanding-cards.tsx). Each card has a view transition name, and so does the tab or the
+   open card it turns into, so the browser moves and resizes one into the other. */
+.morph-piece { view-transition-class: morph; }
+.morph-piece[data-front] { view-transition-class: morph morph-front; }
+/* A cut-out picture that moves from a card to what the card opens into, in front of both. */
+.morph-photo { view-transition-class: morph-photo; }
+/* On a phone some tabs are out of sight, so there the other cards fade instead of turning into them. */
+@media (width >= 48rem) {
+  .morph-tab { view-transition-name: var(--morph-name, none); }
+}
+html[data-morph] {
+  /* Cards pass under the site's header. */
+  .qbg-lights { view-transition-name: site-header; }
+  &::view-transition-group(*) {
+    animation-duration: 600ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  &::view-transition-group(site-header) { z-index: 3; }
+  &::view-transition-group(.morph-photo) { z-index: 2; }
+  &::view-transition-old(.morph-photo), &::view-transition-new(.morph-photo) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom;
+  }
+  &::view-transition-group(.morph) { @apply overflow-clip rounded-3xl; }
+  &::view-transition-group(.morph-front) { z-index: 1; }
+  /* What it was stays put while what it becomes fades in over it, so the page never shows through. */
+  &::view-transition-old(.morph), &::view-transition-new(.morph) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+  &::view-transition-old(.morph) { animation: none; }
+  &::view-transition-old(.morph):only-child { animation: morph-appear 200ms ease-in both reverse; }
+  &::view-transition-new(.morph) { animation: morph-appear 300ms ease-out both; }
+}
+/* A tab keeps its own size in the middle of the card that turns into it, or that it turns into. */
+html[data-morph="open"]::view-transition-new(.morph),
+html[data-morph="switch"]::view-transition-new(.morph),
+html[data-morph="switch"]::view-transition-old(.morph),
+html[data-morph="close"]::view-transition-old(.morph) { object-fit: scale-down; object-position: center; }
+html[data-morph="open"]::view-transition-new(.morph) { animation-delay: 180ms; }
+/* The chosen card fills its shape the whole way. */
+html[data-morph]::view-transition-new(.morph-front) { object-fit: cover; object-position: top; animation-delay: 0ms; }
+html[data-morph="close"]::view-transition-old(.morph-front) { object-fit: cover; object-position: top; }
+@keyframes morph-appear {
+  from { opacity: 0; }
+}
+/* Snow falls off the cards as they move and gathers again after. */
+[data-snow-banks] { transition: opacity 400ms; }
+html[data-morph] [data-snow-banks] { opacity: 0; transition: none; }
 
 /* The BlendIQ app's own colors, from its qbg_theme.dart and qbg_status.dart. Previews of the
    app use these, so they follow the site's theme the way the app follows the phone's. */

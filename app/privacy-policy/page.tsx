@@ -11,13 +11,13 @@ export const metadata = createPageMetadata({
 export default function PrivacyPolicy() {
   return (
     <main className="qbg-section mx-auto max-w-5xl px-5 sm:px-8">
-        <h1 className="mb-4 text-center text-5xl font-bold tracking-tight">
+        <h1 className="qbg-title mb-4 text-center">
             Privacy Policy
         </h1>
         <p className="mb-8 text-center text-sm text-muted-foreground">
             Last updated: December 2026
         </p>
-        <Card className="bg-card/90 shadow-sm">
+        <Card className="rounded-3xl bg-card/90 shadow-sm">
             <CardContent className="p-6 sm:p-10">
                 <article className="wrap-anywhere text-base space-y-4 text-left leading-7 text-muted-foreground [&_h2]:pt-6 [&_h2]:text-left [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:pt-4 [&_h3]:text-left [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:text-foreground [&_li]:ml-5">
                     <p>

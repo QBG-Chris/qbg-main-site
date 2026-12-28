@@ -24,7 +24,7 @@ export default function BetaTestForm() {
     "Thanks for applying to test BlendIQ. We’ve received your request.",
   );
   return (
-    <Card className="mt-8 w-full bg-card/90 py-0 shadow-xl shadow-primary/5">
+    <Card className="mt-8 w-full rounded-3xl bg-card/90 py-0 shadow-xl shadow-primary/5">
       <CardContent className="p-6 sm:p-8">
         <form onSubmit={state.submit} onChange={state.clearNotice}>
           <fieldset disabled={state.sending} className="min-w-0 space-y-6">

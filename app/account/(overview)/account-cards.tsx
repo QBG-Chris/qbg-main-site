@@ -116,6 +116,7 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
           <CardDescription>
             {billing === undefined ? <><Skeleton className="w-72" /> <Skeleton className="w-20 sm:hidden" /></>
               : !billing ? "Billing is temporarily unavailable. Please try again later."
+              : billing.paidBy ? `${billing.paidBy.name} pays for your BlendIQ Pro.`
               : billing.customerId ? "Update payment details, view invoices, or manage your plan."
               : "You don’t have a subscription linked to this account."}
           </CardDescription>
@@ -123,7 +124,7 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
         <CardContent>
           {billing === undefined ? (
             <Skeleton className="block h-12 w-56 rounded-lg" />
-          ) : billing?.customerId ? (
+          ) : billing?.customerId || billing?.paidBy ? (
             <Button asChild size="lg">
               <Link href="/account/billing">Manage subscription <ArrowRight data-icon="inline-end" /></Link>
             </Button>

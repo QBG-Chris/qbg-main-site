@@ -6,7 +6,8 @@ import type { FormResult } from "@/app/account/dashboard/locations/actions";
 import { requireUser } from "@/lib/auth";
 import { emailInvitation, type InvitationEmailResult } from "@/lib/organization-invitations";
 import type { AssignableRole } from "@/lib/organization-roles";
-import { getOrganizationPeople, offerTo, organizationPath, requireOrganizationManager } from "@/lib/organizations";
+import { getMyInvitations, getOrganizationPeople, offerTo, organizationPath, requireOrganizationManager } from "@/lib/organizations";
+import { settleAfterChange } from "@/lib/salon-plans";
 import { formText } from "@/lib/utils";
 
 /**
@@ -78,7 +79,9 @@ export async function changeRole(
 
 export async function removeMember(organizationId: string, memberId: string): Promise<FormResult> {
   const { error } = await changeOrganization(organizationId, "remove_team_member", { p_member_id: memberId });
-  return error ? { error } : { success: "Removed." };
+  if (error) return { error };
+  await settleAfterChange(organizationId);
+  return { success: "Removed." };
 }
 
 export async function handOver(organizationId: string, memberId: string): Promise<FormResult> {
@@ -89,10 +92,13 @@ export async function handOver(organizationId: string, memberId: string): Promis
 /** `role` is the one the person was shown. If it has changed since, the database asks them to look again. */
 export async function answerInvitation(invitationId: string, role: string, accept: boolean): Promise<FormResult> {
   await requireUser("/account");
+  const invitation = (await getMyInvitations().catch(() => [])).find((mine) => mine.invitation_id === invitationId);
   const { error } = await callTeam("answer_team_invitation", {
     p_invitation_id: invitationId, p_role: role, p_accept: accept,
   });
   revalidatePath("/account");
   if (error) return { error };
+  // The salon may be paying for its team, which has one more person now.
+  if (accept && invitation) await settleAfterChange(invitation.organization_id);
   return { success: accept ? "Invitation accepted." : "Invitation declined." };
 }

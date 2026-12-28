@@ -1,19 +1,10 @@
 import "server-only";
 import type { User } from "@supabase/supabase-js";
-import { emailHtml, sendEmail } from "@/lib/mail";
+import { emailHtml, safeName, sendEmail } from "@/lib/mail";
 import { roleLabel } from "@/lib/organization-roles";
 import type { OrganizationInvitation } from "@/lib/organizations";
 import { SITE_URL } from "@/lib/seo";
 import { salonService } from "@/lib/salon/access";
-
-/**
- * People name their own organizations, so keep a name from putting a link or a long message in
- * an email that QBG sends.
- */
-function safeName(name: string) {
-  const plain = name.replace(/[\p{C}\s]+/gu, " ").replace(/([.:/@\\])(?=\S)/g, "$1 ").trim();
-  return [...plain].slice(0, 60).join("");
-}
 
 /** Why an invitation wasn't emailed: a daily limit for that address or that sender, or anything else. */
 export type InvitationEmailResult = "sent" | "recipient" | "sender" | "failed";

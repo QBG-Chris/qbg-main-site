@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
-import { PRO_LOOKUP_KEY } from "@/lib/plan";
+import { planForLookupKey } from "@/lib/plan";
+import { settleSalonPlan } from "@/lib/salon-plans";
 import { syncRentBilling, syncRentInvoice } from "@/lib/salon/rent";
 
 export async function POST(req: Request) {
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
       if (
         session.mode !== "subscription" ||
         !session.subscription ||
-        (!session.client_reference_id && !session.metadata?.qbg_contract)
+        (!session.client_reference_id && !session.metadata?.qbg_contract && !session.metadata?.qbg_team)
       )
         return received();
       userId = session.client_reference_id;
@@ -74,14 +75,24 @@ export async function POST(req: Request) {
       await syncRentBilling(contract);
       return received();
     }
+    const team = subscription.metadata?.qbg_team;
+    if (team) {
+      // A salon that pays for its team. It must never become one person's own plan.
+      await settleSalonPlan(team, subscription.id);
+      return received();
+    }
     const item = subscription.items.data[0];
+    const plan = planForLookupKey(item?.price.lookup_key);
     const fields = {
+      // Someone can move between plans on the billing page. A price that isn't one of
+      // the plans, such as an old one, leaves the plan they have.
+      ...(plan && { tier: plan }),
       status: subscription.status,
       stripe_price_id: item?.price.id ?? null,
       current_period_end: item?.current_period_end
         ? new Date(item.current_period_end * 1000).toISOString()
         : null,
-      // BlendIQ locks Pro once this passes. Only beta and gifted plans have an end date, and a
+      // BlendIQ locks a plan once this passes. Only beta and gifted plans have an end date, and a
       // paid plan takes over their row, so Stripe's status decides from here on.
       expires_at: null,
       updated_at: new Date().toISOString(),
@@ -90,7 +101,7 @@ export async function POST(req: Request) {
     // The shared schema uses user_id as the unique key for subscriptions.
     if (userId) {
       if (
-        item?.price.lookup_key !== PRO_LOOKUP_KEY ||
+        !plan ||
         ["canceled", "incomplete_expired"].includes(subscription.status)
       )
         return received();
@@ -98,7 +109,6 @@ export async function POST(req: Request) {
         {
           ...fields,
           user_id: userId,
-          tier: "pro",
           stripe_customer_id:
             typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id,
           stripe_subscription_id: subscription.id,

@@ -67,7 +67,7 @@ export default function BookAClassSelector() {
           In person
         </Button>
       </div>
-      <Card className="border-primary/10 bg-card/90 py-0 text-left shadow-xl shadow-primary/5">
+      <Card className="rounded-3xl border-primary/10 bg-card/90 py-0 text-left shadow-xl shadow-primary/5">
         <CardContent className="p-6 sm:p-8">
           <form onSubmit={state.submit} onChange={state.clearNotice}>
             <fieldset disabled={state.sending} className="min-w-0 space-y-6">

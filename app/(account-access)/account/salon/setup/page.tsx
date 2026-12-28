@@ -27,7 +27,7 @@ export default function SalonSetupPage() {
 
   return (
     <main className="qbg-section qbg-glow min-h-[70vh] px-5">
-      <Card className="mx-auto max-w-md">
+      <Card className="mx-auto max-w-md rounded-3xl">
         <CardHeader>
           <p className="qbg-eyebrow">Quantum Beauty Group</p>
           <h1 className="mt-3 text-3xl font-bold">Welcome to the salon</h1>

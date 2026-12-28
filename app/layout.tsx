@@ -1,15 +1,18 @@
 import type { Metadata } from "next";
+import { Montserrat } from "next/font/google";
 import Navigation from "@/components/navigation";
 import Footer from "@/components/footer/footer";
 import ScrollReveal from "@/components/motion/scroll-reveal";
 import SmoothScroll from "@/components/motion/smooth-scroll";
 import { ThemeProvider } from "@/components/theme/theme-provider";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { christmasThemeScript } from "@/lib/christmas-theme";
 import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo";
 import "./globals.css";
+
+// For devices without Avenir Next, which only Apple's have. It isn't preloaded, so the others never download it.
+const montserrat = Montserrat({ subsets: ["latin"], variable: "--font-montserrat", preload: false });
 
 export const metadata: Metadata = {
   title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
@@ -85,7 +88,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   };
 
   return (
-    <html lang="en-US" suppressHydrationWarning data-scroll-behavior="smooth">
+    <html lang="en-US" className={montserrat.variable} suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
         <script dangerouslySetInnerHTML={{ __html: christmasThemeScript }} />
       </head>
@@ -97,14 +100,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           }}
         />
         <ThemeProvider>
-          <TooltipProvider>
-            <a href="#main-content" className="fixed left-4 top-3 z-[100] -translate-y-20 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-lg transition-transform focus:translate-y-0">
-              Skip to content
-            </a>
-            <Navigation />
-            <div id="main-content" tabIndex={-1} className="outline-none">{children}</div>
-            <Footer />
-          </TooltipProvider>
+          <a href="#main-content" className="fixed left-4 top-3 z-[100] -translate-y-20 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-lg transition-transform focus:translate-y-0">
+            Skip to content
+          </a>
+          <Navigation />
+          <div id="main-content" tabIndex={-1} className="outline-none">{children}</div>
+          <Footer />
           <SmoothScroll />
           <ScrollReveal />
           <Analytics />

@@ -47,7 +47,7 @@ export default async function TeamMemberPage({
   return (
     <main className="qbg-section min-h-[75vh]">
       <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
-        <Button asChild variant="ghost" className="mb-8"><Link href="/about"><ArrowLeft />Back to the team</Link></Button>
+        <Button asChild variant="ghost" className="mb-8 rounded-full"><Link href="/about"><ArrowLeft />Back to the team</Link></Button>
         <div className="grid gap-10 md:grid-cols-[240px_1fr]">
           <div>
             <div className="relative aspect-4/5 bg-transparent">
@@ -63,7 +63,7 @@ export default async function TeamMemberPage({
           </div>
           
           <div>
-            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
+            <h1 className="qbg-title">
               {member.name}
             </h1>
             <p className="mt-2 font-medium text-primary">{member.title}</p>

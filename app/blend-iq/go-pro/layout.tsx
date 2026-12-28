@@ -1,8 +1,8 @@
 import { createPageMetadata } from "@/lib/seo";
 
 export const metadata = createPageMetadata({
-  title: "BlendIQ Pro Checkout",
-  description: "Start a BlendIQ Pro subscription.",
+  title: "BlendIQ Checkout",
+  description: "Start a BlendIQ Plus or Pro subscription.",
   path: "/blend-iq/go-pro",
   noIndex: true,
 });

@@ -144,16 +144,33 @@ const account = {
 };
 const price = {
   id: "price_1",
-  lookup_key: "pro_monthly",
+  lookup_key: "pro-monthly",
   unit_amount: 1899,
   currency: "usd",
   recurring: { interval: "month", interval_count: 1 },
 };
+const plans = importTS("lib/plan.ts");
+// The tests' own amounts, so they don't depend on what a year really costs.
+const yearlyCents = { plus: 8900, pro: 18900 };
+const setYearly = (cents) => { for (const plan of plans.PAID_PLANS) plans.PLANS[plan].year.cents = cents?.[plan] ?? null; };
+setYearly(yearlyCents);
+const planPrices = importTS("lib/plan-prices.ts", { "server-only": {}, "@/lib/plan": plans });
+const plusPrice = { ...price, id: "price_plus", lookup_key: "plus-monthly", unit_amount: 899 };
+const yearly = { interval: "year", interval_count: 1 };
+const proYear = { ...price, id: "price_pro_year", lookup_key: "pro-yearly", unit_amount: yearlyCents.pro, recurring: yearly };
+const plusYear = { ...price, id: "price_plus_year", lookup_key: "plus-yearly", unit_amount: yearlyCents.plus, recurring: yearly };
+const priceList = async ({ lookup_keys: [key] }) => ({
+  data: [price, plusPrice, proYear, plusYear].filter(({ lookup_key }) => lookup_key === key),
+});
+const [plusMonthly, plusYearly, proMonthly, proYearly] = ["plus", "pro"].flatMap((plan) =>
+  ["month", "year"].map((every) => ({ plan, every })));
 function billingRoute(file, user, services) {
   return importTS("app/api/" + file + "/route.ts", {
-    "@/lib/plan": importTS("lib/plan.ts"),
+    "@/lib/plan": plans,
+    "@/lib/plan-prices": planPrices,
     "@/lib/billing": { getBillingAccount: async () => user },
     "@/lib/seo": { SITE_URL: site },
+    "@/lib/salon-plans": { settleSalonPlan: services?.settleSalonPlan },
     stripe: class {
       constructor() {
         return services;
@@ -164,9 +181,9 @@ function billingRoute(file, user, services) {
   }).POST;
 }
 test("checkout rejects missing users, invalid plans, mismatched prices and duplicate subscriptions", async () => {
-  const plan = { lookupKey: "pro_monthly" };
+  const plan = { plan: "pro" };
   assert.equal((await billingRoute("checkout", null)(post(plan))).status, 401);
-  assert.equal((await billingRoute("checkout", account)(post({ lookupKey: "other" }))).status, 400);
+  assert.equal((await billingRoute("checkout", account)(post({ plan: "toString" }))).status, 400);
   assert.equal(
     (await billingRoute("checkout", { ...account, hasSubscription: true })(post(plan))).status,
     409,
@@ -181,11 +198,8 @@ test("checkout rejects missing users, invalid plans, mismatched prices and dupli
 });
 test("checkout opens an on-site session for the authenticated account", async () => {
   const create = mock.fn(async () => ({ client_secret: "cs_test_secret" }));
-  const services = {
-    prices: { list: async () => ({ data: [price] }) },
-    checkout: { sessions: { create } },
-  };
-  const subscribe = () => billingRoute("checkout", account, services)(post({ lookupKey: "pro_monthly", customer: "other" }));
+  const services = { prices: { list: priceList }, checkout: { sessions: { create } } };
+  const subscribe = (plan = "pro") => billingRoute("checkout", account, services)(post({ plan, customer: "other" }));
   const response = await subscribe();
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { clientSecret: "cs_test_secret" });
@@ -195,6 +209,9 @@ test("checkout opens an on-site session for the authenticated account", async ()
   assert.equal(checkout.ui_mode, "custom");
   assert.equal(checkout.return_url, site + "/blend-iq/success?session_id={CHECKOUT_SESSION_ID}");
   assert.equal(checkout.success_url, undefined);
+  assert.deepEqual(checkout.line_items, [{ price: price.id, quantity: 1 }]);
+  assert.equal((await subscribe("plus")).status, 200);
+  assert.deepEqual(create.mock.calls[1].arguments[0].line_items, [{ price: plusPrice.id, quantity: 1 }]);
   // Methods that finish on another site are not offered.
   for (const method of ["amazon_pay", "cashapp", "crypto", "klarna"])
     assert.ok(checkout.excluded_payment_method_types.includes(method));
@@ -203,16 +220,82 @@ test("checkout opens an on-site session for the authenticated account", async ()
   delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   mock.method(console, "error", () => {});
   assert.equal((await subscribe()).status, 500);
-  assert.equal(create.mock.callCount(), 1);
+  assert.equal(create.mock.callCount(), 2);
+});
+
+test("checkout sells a year only when both plans have a price for it", async () => {
+  const create = mock.fn(async () => ({ client_secret: "cs_test_secret" }));
+  const list = mock.fn(priceList);
+  const services = { prices: { list }, checkout: { sessions: { create } } };
+  const subscribe = (body) => billingRoute("checkout", account, services)(post(body));
+  assert.equal((await subscribe(proYearly)).status, 200);
+  assert.deepEqual(create.mock.calls[0].arguments[0].line_items, [{ price: proYear.id, quantity: 1 }]);
+  assert.equal((await subscribe({ plan: "pro", every: "week" })).status, 400);
+  // A monthly price under the yearly key would charge the wrong amount every month.
+  list.mock.mockImplementationOnce(async () => ({ data: [{ ...proYear, recurring: price.recurring }] }));
+  assert.equal((await subscribe(proYearly)).status, 503);
+
+  try {
+    setYearly({ pro: yearlyCents.pro });
+    const asked = list.mock.callCount();
+    assert.equal((await subscribe(proYearly)).status, 503);
+    assert.equal(list.mock.callCount(), asked);
+    assert.equal(plans.offersYearly(), false);
+    assert.equal(plans.yearlySaving("pro"), null);
+    assert.deepEqual(plans.planMoves(plusMonthly), { now: [proMonthly], later: [] });
+    assert.equal((await subscribe(proMonthly)).status, 200);
+  } finally {
+    setYearly(yearlyCents);
+  }
+  assert.equal(create.mock.callCount(), 2);
+  assert.equal(plans.yearlySaving("pro"), "$38.88");
+  assert.equal(plans.checkoutPath(proMonthly), "/blend-iq/go-pro?plan=pro");
+  assert.equal(plans.checkoutPath(plusYearly), "/blend-iq/go-pro?plan=plus&every=year");
+});
+
+test("the real yearly prices are both set or both missing", () => {
+  const { PLANS } = importTS("lib/plan.ts");
+  const [plus, pro] = [PLANS.plus, PLANS.pro].map(({ year }) => year.cents);
+  assert.equal(plus === null, pro === null);
+  // A year that costs more than twelve months is a typo.
+  if (plus !== null) assert.ok(plus <= PLANS.plus.month.cents * 12 && pro <= PLANS.pro.month.cents * 12 && plus < pro);
+});
+
+test("a higher plan never has less than the one below it", () => {
+  const { COMPARISON } = importTS("lib/plan-comparison.ts");
+  const names = COMPARISON.flatMap(({ rows }) => rows.map(({ name }) => name));
+  assert.equal(new Set(names).size, names.length);
+  for (const { name, values: [free, plus, pro] } of COMPARISON.flatMap(({ rows }) => rows)) {
+    assert.ok(pro && (plus || !free), name);
+  }
+});
+
+test("a move is charged now when nothing goes down and waits when nothing goes up", () => {
+  for (const [from, now, later] of [
+    [plusMonthly, [plusYearly, proMonthly, proYearly], []],
+    [proMonthly, [proYearly], [plusMonthly]],
+    [plusYearly, [proYearly], [plusMonthly]],
+    [proYearly, [], [plusYearly, proMonthly, plusMonthly]],
+  ]) assert.deepEqual(plans.planMoves(from), { now, later });
 });
 
 const myRent = "cus_rent";
 // Run lib/self-service-billing.ts for a signed-in person against a fake Stripe client.
-function selfService(stripe, { user = account.user, billing = { ...account, subscriptionId: "sub_1" } } = {}) {
+function selfService(stripe, {
+  user = account.user, billing = { ...account, subscriptionId: "sub_1" },
+  manages = [], teamPlan = null, settleSalonPlan = async () => {},
+} = {}) {
   return importTS("lib/self-service-billing.ts", {
     "server-only": {},
     "@/lib/auth": { getCurrentUser: async () => user },
     "@/lib/billing": { getBillingAccount: async () => user && billing },
+    "@/lib/plan": plans,
+    "@/lib/plan-prices": planPrices,
+    "@/lib/organizations": {
+      organizationPath: (id) => "/account/organizations/" + id,
+      requireOrganizationManager: async (id) => { if (!manages.includes(id)) throw new Error("Not found"); },
+    },
+    "@/lib/salon-plans": { salonPlanState: async () => ({ plan: teamPlan }), settleSalonPlan },
     "@/lib/salon/rent": {
       rentCustomer: async () => ({ stripe, customer: myRent, subscription: stripe.rentSubscription ?? (async () => null) }),
     },
@@ -352,6 +435,7 @@ test("plans end after the paid period and rent cannot be canceled by the renter"
     items: { data: [{ current_period_end: 1800000000, price: { unit_amount: 1899, recurring: { interval: "month", interval_count: 1 } } }] },
   };
   const { getBillingOverview, setPlanCancellation } = selfService({
+    prices: { list: priceList },
     subscriptions: { retrieve: async () => subscription, update: async (...args) => updated.push(args) },
     rentSubscription: async () => subscription,
     customers: { retrieve: async () => ({ invoice_settings: {} }) },
@@ -363,7 +447,7 @@ test("plans end after the paid period and rent cannot be canceled by the renter"
   });
   const plan = await getBillingOverview("blendiq");
   assert.deepEqual(plan.subscription, {
-    status: "active", cents: 1899, schedule: "every month", until: 1800000000, ending: false, canCancel: true, cash: false, owesCash: false,
+    status: "active", cents: 1899, seats: null, schedule: "every month", until: 1800000000, ending: false, canCancel: true, cash: false, owesCash: false,
   });
   assert.deepEqual(plan.invoices.map(({ id, due }) => [id, due]), [["in_open", 899], ["in_paid", 0]]);
   assert.equal((await getBillingOverview("rent")).subscription.canCancel, false);
@@ -375,20 +459,383 @@ test("plans end after the paid period and rent cannot be canceled by the renter"
   subscription.cancel_at = midnight;
   assert.equal((await getBillingOverview("rent")).subscription.until, midnight - 1);
 
-  await setPlanCancellation(true, "too_expensive");
-  await setPlanCancellation(true, "made_up");
+  await setPlanCancellation("blendiq", true, "too_expensive");
+  await setPlanCancellation("blendiq", true, "made_up");
   subscription.cancel_at_period_end = true;
-  await setPlanCancellation(false, null);
+  await setPlanCancellation("blendiq", false, null);
   Object.assign(subscription, { cancel_at_period_end: false, cancel_at: 1800000000 });
-  await setPlanCancellation(false, null);
+  await setPlanCancellation("blendiq", false, null);
   assert.deepEqual(updated, [
     ["sub_1", { cancel_at_period_end: true, cancellation_details: { feedback: "too_expensive" } }],
     ["sub_1", { cancel_at_period_end: true }],
     ["sub_1", { cancel_at_period_end: false }],
     ["sub_1", { cancel_at: "" }],
   ]);
+  // Rent follows the contract, whatever a request asks for.
+  await assert.rejects(setPlanCancellation("rent", true, null), /isn’t a plan/);
+  assert.equal(updated.length, 4);
   subscription.status = "canceled";
-  await assert.rejects(setPlanCancellation(false, null), /No active plan/);
+  await assert.rejects(setPlanCancellation("blendiq", false, null), /No active plan/);
+});
+
+test("someone whose salon pays can't restart a plan of their own until it stops", async () => {
+  const updated = [];
+  const own = (paidBy) => selfService({
+    subscriptions: {
+      retrieve: async () => ({ id: "sub_1", status: "active", cancel_at_period_end: true, items: { data: [] } }),
+      update: async (...args) => updated.push(args),
+    },
+  }, { billing: { ...account, subscriptionId: "sub_1", paidBy } });
+  await assert.rejects(own({ name: "Studio", endsAt: null }).setPlanCancellation("blendiq", false, null), /salon pays/);
+  await own({ name: "Studio", endsAt: null }).setPlanCancellation("blendiq", true, null);
+  await own({ name: "Studio", endsAt: "2099-01-01" }).setPlanCancellation("blendiq", false, null);
+  assert.deepEqual(updated.map(([, change]) => change.cancel_at_period_end), [true, false]);
+
+  for (const [paidBy, status] of [[{ name: "Studio", endsAt: null }, 409], [{ name: "Studio", endsAt: "2099-01-01" }, 200]]) {
+    const services = { prices: { list: priceList }, checkout: { sessions: { create: async () => ({ client_secret: "secret" }) } } };
+    assert.equal((await billingRoute("checkout", { ...account, paidBy }, services)(post({ plan: "pro" }))).status, status);
+  }
+});
+
+const team = "44444444-4444-4444-8444-444444444444";
+test("a team's billing opens only for the people who manage it", async () => {
+  const asked = [];
+  const subscription = {
+    id: "sub_team", status: "active", cancel_at_period_end: false, customer: "cus_team",
+    items: { data: [{ quantity: 4, current_period_end: 1800000000, price }] },
+  };
+  const stripe = {
+    subscriptions: { retrieve: async (id) => (asked.push(id), subscription), update: async (...args) => asked.push(args) },
+    customers: { retrieve: async (id) => (asked.push(id), { invoice_settings: {} }) },
+    invoices: { list: async ({ customer }) => (asked.push(customer), { data: [] }) },
+  };
+  const settleSalonPlan = mock.fn(async () => {});
+  const teamPlan = { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_team" };
+  const outsider = selfService(stripe, { teamPlan, settleSalonPlan });
+  for (const act of [
+    () => outsider.getBillingOverview(`team-${team}`),
+    () => outsider.setPlanCancellation(`team-${team}`, true, null),
+    () => outsider.createCardSetup(`team-${team}`),
+    () => outsider.getInvoicePdf(`team-${team}`, "in_1"),
+  ]) await assert.rejects(act(), /Not found/);
+  assert.deepEqual(asked, []);
+
+  const { getBillingOverview, setPlanCancellation, billingPath } = selfService(stripe, { teamPlan, settleSalonPlan, manages: [team] });
+  const { subscription: shown, plan } = await getBillingOverview(`team-${team}`);
+  assert.deepEqual([shown.cents, shown.seats, shown.canCancel, plan], [4 * 1899, 4, true, null]);
+  assert.ok(!asked.includes(account.customerId));
+  await setPlanCancellation(`team-${team}`, true, null);
+  assert.deepEqual(asked.at(-1), ["sub_team", { cancel_at_period_end: true }]);
+  // The app says so right away.
+  assert.deepEqual(settleSalonPlan.mock.calls[0].arguments, [team]);
+  assert.equal(billingPath(`team-${team}`), `/account/organizations/${team}/billing`);
+  assert.equal(billingPath("rent"), "/account/salon/billing");
+});
+
+// lib/salon-plans.ts for a salon that Stripe and the database remember.
+function salonPlans({ people = 3, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [] } = {}) {
+  const asked = [];
+  const mail = [];
+  const subscriptions = {
+    sub_team: {
+      id: "sub_team", customer: "cus_team", status: "active", cancel_at_period_end: false, cancel_at: null,
+      metadata: { qbg_team: team }, items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price }] }, ...subscription,
+    },
+    sub_sam: { id: "sub_sam", status: "active", cancel_at_period_end: false, schedule: "sched_1", items: { data: [{ current_period_end: 1800000000, price: plusPrice }] } },
+    sub_ending: { id: "sub_ending", status: "active", cancel_at_period_end: true, items: { data: [] } },
+  };
+  let saved = plan;
+  const stripe = {
+    prices: { list: priceList },
+    customers: { create: async (...args) => (asked.push(["customer", ...args]), { id: "cus_team" }) },
+    subscriptions: {
+      retrieve: async (id) => subscriptions[id],
+      update: async (id, change) => {
+        asked.push(["update", id, change]);
+        if (change.items) subscriptions[id].items.data[0].quantity = change.items[0].quantity;
+        return subscriptions[id];
+      },
+      cancel: async (...args) => asked.push(["cancel", ...args]),
+    },
+    subscriptionSchedules: { release: async (id) => asked.push(["release", id]) },
+    checkout: { sessions: {
+      list: async () => ({ data: sessions }),
+      expire: async (id) => asked.push(["expire", id]),
+      create: async (fields) => (asked.push(["checkout", fields]), { client_secret: "secret" }),
+      retrieve: async () => ({ status: "complete", subscription: "sub_team", metadata: { qbg_team: team } }),
+    } },
+  };
+  const service = {
+    rpc: async (name) => name === "salon_plan_state"
+      ? { data: closed ? null : { name: "Studio Q. https://evil.example", people, plan: saved, own_plans: own }, error: null }
+      : { data: [team], error: null },
+    from: (table) => {
+      assert.equal(table, "salon_plans");
+      const done = Promise.resolve({ error: null });
+      done.eq = () => done;
+      const save = (row) => (saved = { ...saved, ...row }, done);
+      return { upsert: save, update: save };
+    },
+  };
+  const module = importTS("lib/salon-plans.ts", {
+    "server-only": {}, "@/lib/plan": plans, "@/lib/plan-prices": planPrices, "@/lib/seo": { SITE_URL: site },
+    "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
+    "@/lib/salon/access": { salonService: () => service },
+    stripe: class { constructor() { return stripe; } },
+  });
+  return { ...module, asked, mail, subscriptions, saved: () => saved };
+}
+
+test("a salon's bill has a seat for each person on the team", async () => {
+  const { settleSalonPlan, asked, saved } = salonPlans({ people: 5 });
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked, [["update", "sub_team", { items: [{ id: "si_1", quantity: 5 }], proration_behavior: "create_prorations" }]]);
+  const { seats, status, stripe_customer_id: customer, is_settled: settled, is_ending: ending, current_period_end: end } = saved();
+  assert.deepEqual([seats, status, customer, settled, ending, end], [5, "active", "cus_team", true, false, "2027-01-15T08:00:00.000Z"]);
+  // Doing it again, as Stripe's own event about that change does, asks for nothing.
+  await settleSalonPlan(team, "sub_team");
+  assert.equal(asked.length, 1);
+});
+
+test("people who pay for themselves stop once their salon pays", async () => {
+  const own = [{ subscription_id: "sub_sam", email: "sam@example.org" }, { subscription_id: "sub_ending", email: "bea@example.org" }];
+  const { settleSalonPlan, asked, mail, saved } = salonPlans({ own });
+  await settleSalonPlan(team, "sub_team");
+  // What they've paid for isn't cut short, and one that already ends is left alone.
+  assert.deepEqual(asked, [["release", "sched_1"], ["update", "sub_sam", { cancel_at_period_end: true }]]);
+  assert.deepEqual(mail.map(({ to }) => to.address), ["sam@example.org"]);
+  assert.match(mail[0].text, /BlendIQ Plus won’t renew.*January 15, 2027/);
+  assert.doesNotMatch(mail[0].subject + mail[0].text, /evil\.example/);
+  assert.equal(saved().is_settled, true);
+
+  // Not while the salon's payment is failing, or once it has chosen to stop.
+  for (const subscription of [{ status: "past_due" }, { cancel_at_period_end: true }]) {
+    const other = salonPlans({ own, subscription });
+    await other.settleSalonPlan(team, "sub_team");
+    assert.deepEqual(other.asked, []);
+  }
+
+  // If one can't be stopped, it's tried again later. An email that fails isn't a reason to.
+  mock.method(console, "error", () => {});
+  const unlucky = salonPlans({ own: [{ subscription_id: "sub_missing", email: null }] });
+  await assert.rejects(unlucky.settleSalonPlan(team, "sub_team"));
+  assert.deepEqual([unlucky.saved().status, unlucky.saved().is_settled], ["active", false]);
+  assert.equal(await unlucky.settleBehind(), 1);
+  const silent = salonPlans({ own, deliver: async () => { throw new Error("SMTP is down."); } });
+  await silent.settleSalonPlan(team, "sub_team");
+  assert.equal(silent.saved().is_settled, true);
+});
+
+test("a salon's plan is never mixed up with another one", async () => {
+  await assert.rejects(salonPlans({ subscription: { metadata: { qbg_team: "other" } } }).settleSalonPlan(team, "sub_team"), /another salon/);
+  // News of an earlier plan that ended.
+  const plan = { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_new", status: "active" };
+  const late = salonPlans({ plan, subscription: { status: "canceled" } });
+  await late.settleSalonPlan(team, "sub_team");
+  assert.deepEqual(late.saved(), plan);
+  // A salon that was closed isn't charged any more.
+  const gone = salonPlans({ closed: true });
+  await gone.settleSalonPlan(team, "sub_team");
+  assert.deepEqual(gone.asked, [["cancel", "sub_team", { prorate: true }]]);
+  // Someone's own plan is never saved from a team's, or the other way around.
+  const settleSalonPlan = mock.fn(async () => {});
+  for (const event of [
+    { type: "checkout.session.completed", data: { object: { mode: "subscription", subscription: "sub_team", metadata: { qbg_team: team } } } },
+    { type: "customer.subscription.updated", data: { object: { id: "sub_team" } } },
+  ]) {
+    const handler = billingRoute("stripe/webhook", null, {
+      webhooks: { constructEvent: () => event }, settleSalonPlan,
+      subscriptions: { retrieve: async (id) => ({ id, status: "active", metadata: { qbg_team: team }, items: { data: [{ price }] } }) },
+      db: { from: () => assert.fail("A team's plan was saved as someone's own.") },
+    });
+    assert.equal((await handler(post({}, { "stripe-signature": "test" }))).status, 200);
+  }
+  assert.deepEqual(settleSalonPlan.mock.calls.map((call) => call.arguments), Array(2).fill([team, "sub_team"]));
+});
+
+test("a team's checkout is for everyone on it, and only one is open", async () => {
+  const manager = { id: "user-1", email: "sam@example.org" };
+  const { openSalonCheckout, finishSalonCheckout, asked, saved } = salonPlans({ people: 4, sessions: [{ id: "cs_old" }] });
+  assert.equal(await openSalonCheckout(team, manager), "secret");
+  const [[, customer], expired, [, session]] = asked;
+  assert.deepEqual(customer.metadata, { qbg_team: team });
+  assert.deepEqual(expired, ["expire", "cs_old"]);
+  assert.deepEqual(session.line_items, [{ price: price.id, quantity: 4 }]);
+  assert.deepEqual([session.customer, session.metadata, session.subscription_data.metadata], ["cus_team", { qbg_team: team }, { qbg_team: team }]);
+  // With someone's id on it, the webhook would make it their own plan.
+  assert.equal(session.client_reference_id, undefined);
+
+  await finishSalonCheckout(team, "cs_test_1");
+  assert.equal(saved().status, "active");
+  await assert.rejects(finishSalonCheckout("other", "cs_test_1"), /isn’t finished/);
+  assert.equal(await openSalonCheckout(team, manager), null);
+});
+
+test("BlendIQ can say that a team changed, and the daily check needs its secret", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  let user = account.user;
+  const settleAfterChange = mock.fn(async () => {});
+  const settleBehind = mock.fn(async () => 0);
+  const { POST, GET } = importTS("app/api/salon-plans/route.ts", {
+    "@/lib/salon-plans": { settleAfterChange, settleBehind },
+    "@supabase/supabase-js": { createClient: () => ({ auth: { getUser: async () => ({ data: { user } }) } }) },
+  });
+  const signedIn = { authorization: "Bearer example-token" };
+  assert.equal((await POST(post({ organizationId: team }))).status, 401);
+  assert.equal((await POST(post({ organizationId: "1" }, signedIn))).status, 400);
+  assert.equal((await POST(post({ organizationId: team }, signedIn))).status, 200);
+  user = null;
+  assert.equal((await POST(post({ organizationId: team }, signedIn))).status, 401);
+  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), [[team]]);
+
+  const daily = (authorization) => GET(new Request(site, { headers: authorization ? { authorization } : {} }));
+  // Without a secret, "undefined" must not be one.
+  assert.equal((await daily("Bearer undefined")).status, 401);
+  process.env.CRON_SECRET = "example-secret";
+  for (const wrong of [undefined, "Bearer wrong", "example-secret"]) assert.equal((await daily(wrong)).status, 401);
+  assert.equal(settleBehind.mock.callCount(), 0);
+  assert.equal((await daily("Bearer example-secret")).status, 200);
+  settleBehind.mock.mockImplementation(async () => 1);
+  assert.equal((await daily("Bearer example-secret")).status, 500);
+});
+
+// Someone on a BlendIQ plan, with a Stripe that remembers what it was asked to do.
+function onPlan(billed, changes = {}) {
+  const subscription = {
+    id: "sub_1", status: "active", cancel_at: null, cancel_at_period_end: false, pending_update: null, schedule: null,
+    items: { data: [{ id: "si_1", price: billed, quantity: 1, current_period_end: 1800000000 }] }, ...changes,
+  };
+  const asked = [];
+  const record = (name, answer) => async (...args) => (asked.push([name, ...args]), typeof answer === "function" ? answer(...args) : answer);
+  const stripe = {
+    prices: { list: priceList },
+    customers: { retrieve: async () => ({ invoice_settings: {} }) },
+    invoices: { list: async () => ({ data: [] }), createPreview: record("preview", { amount_due: 512 }) },
+    subscriptions: { retrieve: async () => subscription, update: record("update", { pending_update: null }) },
+    subscriptionSchedules: {
+      create: record("schedule", { id: "sched_1", phases: [{ start_date: 1797400000, end_date: 1800000000, items: [{ price: billed.id, quantity: 1 }] }] }),
+      update: record("phases", {}),
+      release: record("release", {}),
+    },
+  };
+  return { ...selfService(stripe), stripe, subscription, asked, names: () => asked.map(([name]) => name) };
+}
+
+test("an upgrade is quoted, charged now and waits when the payment fails", async () => {
+  const { getBillingOverview, changePlan, stripe, asked, names } = onPlan(plusPrice);
+  const { plan } = await getBillingOverview("blendiq");
+  assert.deepEqual(plan.current, plusMonthly);
+  assert.deepEqual(plan.later, []);
+  const { at } = plan.now[0];
+  assert.deepEqual(plan.now, [plusYearly, proMonthly, proYearly].map((option) => ({ ...option, cents: 512, at })));
+  const previews = asked.splice(0).map(([, { subscription_details }]) => subscription_details);
+  const quote = { proration_behavior: "always_invoice", proration_date: at };
+  // A year starts today. Without that, Stripe keeps the old billing date and the first year is short.
+  assert.deepEqual(previews, [
+    { items: [{ id: "si_1", price: plusYear.id }], ...quote, billing_cycle_anchor: "now" },
+    { items: [{ id: "si_1", price: price.id }], ...quote },
+    { items: [{ id: "si_1", price: proYear.id }], ...quote, billing_cycle_anchor: "now" },
+  ]);
+
+  // What they're charged for is exactly what they were quoted.
+  for (const option of plan.now) assert.equal(await changePlan(option, at), "changed");
+  assert.deepEqual(asked.splice(0), previews.map((details) =>
+    ["update", "sub_1", { ...details, payment_behavior: "pending_if_incomplete" }]));
+  // A made-up or old quote is worked out again.
+  for (const old of [1, 9999999999, null]) await changePlan(proMonthly, old);
+  assert.equal(asked.length, 3);
+  for (const [, , { proration_date }] of asked) assert.ok(Math.abs(proration_date - Date.now() / 1000) < 60);
+  stripe.subscriptions.update = async () => ({ pending_update: { expires_at: 1 } });
+  assert.equal(await changePlan(proMonthly, null), "unpaid");
+  assert.ok(!names().includes("schedule"));
+});
+
+test("a downgrade waits for the paid period to end and can be undone", async () => {
+  const { getBillingOverview, changePlan, keepPlan, setPlanCancellation, stripe, subscription, asked, names } = onPlan(price);
+  const { plan } = await getBillingOverview("blendiq");
+  const { now, ...rest } = plan;
+  assert.deepEqual(now.map(({ plan, every }) => ({ plan, every })), [proYearly]);
+  assert.deepEqual(rest, { current: proMonthly, later: [plusMonthly], scheduled: null, awaitsPayment: false });
+  asked.length = 0;
+  assert.equal(await changePlan(plusMonthly, null), "scheduled");
+  assert.deepEqual(asked, [
+    ["schedule", { from_subscription: "sub_1" }],
+    ["phases", "sched_1", {
+      end_behavior: "release", proration_behavior: "none",
+      phases: [
+        { items: [{ price: price.id, quantity: 1 }], start_date: 1797400000, end_date: 1800000000 },
+        { items: [{ price: plusPrice.id, quantity: 1 }], duration: { interval: "month", interval_count: 1 } },
+      ],
+    }],
+  ]);
+
+  subscription.schedule = {
+    id: "sched_1", current_phase: { start_date: 1797400000, end_date: 1800000000 },
+    phases: [
+      { start_date: 1797400000, end_date: 1800000000, items: [{ price }] },
+      { start_date: 1800000000, end_date: 1802678400, items: [{ price: plusPrice }] },
+    ],
+  };
+  assert.deepEqual((await getBillingOverview("blendiq")).plan, {
+    current: proMonthly, now: [], later: [], scheduled: { ...plusMonthly, on: 1800000000 }, awaitsPayment: false,
+  });
+  asked.length = 0;
+  await keepPlan();
+  // Canceling replaces the change, because Stripe allows only one of them.
+  await setPlanCancellation("blendiq", true, null);
+  assert.deepEqual(names(), ["release", "release", "update"]);
+
+  // A schedule that couldn't be finished isn't left behind.
+  subscription.schedule = null;
+  asked.length = 0;
+  stripe.subscriptionSchedules.update = async () => { throw new Error("Stripe is down"); };
+  await assert.rejects(changePlan(plusMonthly, null), /Stripe is down/);
+  assert.deepEqual(names(), ["schedule", "release"]);
+});
+
+test("a year that's paid for runs out before a move to months or a lower plan", async () => {
+  for (const [to, id, interval] of [
+    [proMonthly, price.id, "month"], [plusMonthly, plusPrice.id, "month"], [plusYearly, plusYear.id, "year"],
+  ]) {
+    const { getBillingOverview, changePlan, asked, names } = onPlan(proYear);
+    const { plan } = await getBillingOverview("blendiq");
+    assert.deepEqual(plan.now, []);
+    assert.deepEqual(plan.later, [plusYearly, proMonthly, plusMonthly]);
+    assert.equal(await changePlan(to, null), "scheduled");
+    assert.deepEqual(names(), ["schedule", "phases"]);
+    assert.deepEqual(asked[1][2].phases, [
+      { items: [{ price: proYear.id, quantity: 1 }], start_date: 1797400000, end_date: 1800000000 },
+      { items: [{ price: id, quantity: 1 }], duration: { interval, interval_count: 1 } },
+    ]);
+  }
+  // Moving up while paying yearly keeps the date the year ends, so the rest of it is all that's charged.
+  const { changePlan, asked } = onPlan(plusYear);
+  assert.equal(await changePlan(proYearly, null), "changed");
+  assert.equal("billing_cycle_anchor" in asked[0][2], false);
+});
+
+test("plans only change when there is something to change", async () => {
+  for (const [billed, to, changes] of [
+    [price, proMonthly, {}],
+    [plusPrice, proMonthly, { status: "past_due" }],
+    [plusPrice, proMonthly, { cancel_at_period_end: true }],
+    [plusPrice, proMonthly, { pending_update: { expires_at: 1 } }],
+    [{ ...price, lookup_key: "founders" }, plusMonthly, {}],
+    [plusPrice, proMonthly, { status: "canceled" }],
+    // One part goes up and the other down, so these take two steps.
+    [price, plusYearly, {}],
+    [plusYear, proMonthly, {}],
+  ]) {
+    const { changePlan, asked } = onPlan(billed, changes);
+    await assert.rejects(changePlan(to, null));
+    assert.deepEqual(asked, []);
+  }
+  // Without a price to show, nobody is offered the upgrade.
+  const { getBillingOverview, stripe } = onPlan(plusPrice);
+  mock.method(console, "error", () => {});
+  stripe.invoices.createPreview = async () => { throw new Error("Stripe is down"); };
+  assert.deepEqual((await getBillingOverview("blendiq")).plan.now, []);
+  assert.equal((await onPlan(plusPrice, { pending_update: {} }).getBillingOverview("blendiq")).plan.awaitsPayment, true);
 });
 
 test("invoice PDFs download from this site and hide every failure as not found", async () => {
@@ -446,6 +893,7 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
   const upsert = mock.fn(async () => ({ error: null }));
   const eq = mock.fn(async () => ({ error: null }));
   const update = mock.fn(() => ({ eq }));
+  let billed = price;
   const event = {
     type: "checkout.session.completed",
     data: { object: { client_reference_id: account.user.id, subscription: "sub_1", mode: "subscription" } },
@@ -457,7 +905,7 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
         id,
         customer: account.customerId,
         status: "active",
-        items: { data: [{ price, current_period_end: 1234567890 }] },
+        items: { data: [{ price: billed, current_period_end: 1234567890 }] },
       }),
     },
     db: {
@@ -484,6 +932,27 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
   assert.deepEqual(eq.mock.calls[0].arguments, ["stripe_subscription_id", "sub_old"]);
   assert.equal(update.mock.calls[0].arguments[0].expires_at, null);
   assert.equal(upsert.mock.callCount(), 1);
+
+  // Moving between plans changes what BlendIQ unlocks, and an old price changes nothing.
+  event.type = "customer.subscription.updated";
+  billed = plusPrice;
+  await notify();
+  assert.equal(update.mock.calls[1].arguments[0].tier, "plus");
+  billed = { ...price, lookup_key: "founders" };
+  await notify();
+  assert.equal("tier" in update.mock.calls[2].arguments[0], false);
+  // Neither a checkout for something else nor one for Plus is mistaken for Pro.
+  event.type = "checkout.session.completed";
+  event.data.object = { client_reference_id: account.user.id, subscription: "sub_1", mode: "subscription" };
+  await notify();
+  assert.equal(upsert.mock.callCount(), 1);
+  billed = plusPrice;
+  await notify();
+  assert.equal(upsert.mock.calls[1].arguments[0].tier, "plus");
+  // A plan paid by the year is the same plan.
+  billed = proYear;
+  await notify();
+  assert.equal(upsert.mock.calls[2].arguments[0].tier, "pro");
 });
 
 test("salon invitations omit the password and immediate sign-in validates the admin's password", async () => {
@@ -1400,7 +1869,9 @@ function organizationActions(respond = () => new Response(null, { status: 204 })
     calls.push([new URL(url).pathname.split("/").at(-1), JSON.parse(request.body)]);
     return respond();
   });
+  const settleAfterChange = mock.fn(async () => {});
   const actions = importTS("app/account/organizations/actions.ts", {
+    "@/lib/salon-plans": { settleAfterChange },
     "next/cache": { revalidatePath: (path) => refreshed.push(path) },
     "@/app/supabase/server": async () => createClient("https://db.example", "mock"),
     "@/lib/auth": { requireUser: async () => account.user },
@@ -1408,10 +1879,11 @@ function organizationActions(respond = () => new Response(null, { status: 204 })
     "@/lib/organizations": {
       organizationPath: (id) => "/organizations/" + id, requireOrganizationManager: guard,
       getOrganizationPeople: async () => people, offerTo: organizations().offerTo,
+      getMyInvitations: async () => [{ invitation_id: "invitation-1", organization_id: "salon-1" }],
     },
     "@/lib/utils": importTS("lib/utils.ts"),
   });
-  return { ...actions, calls, refreshed, guard, emailInvitation };
+  return { ...actions, calls, refreshed, guard, emailInvitation, settleAfterChange };
 }
 function roleForm(role, email) {
   const form = new FormData();
@@ -1442,6 +1914,21 @@ test("organization changes go through the database's team functions and only for
   guard.mock.mockImplementation(async () => { throw new Error("Not found"); });
   for (const change of changes) await assert.rejects(change(), /Not found/);
   assert.equal(calls.length, 5);
+});
+
+test("a salon's bill is checked after someone joins or leaves, and not otherwise", async () => {
+  let respond = () => new Response(null, { status: 204 });
+  const { answerInvitation, removeMember, changeRole, settleAfterChange } = organizationActions(() => respond());
+  await answerInvitation("invitation-1", "stylist", false);
+  await changeRole("salon-1", "member-1", {}, roleForm("front_desk"));
+  assert.equal(settleAfterChange.mock.callCount(), 0);
+  await answerInvitation("invitation-1", "stylist", true);
+  await removeMember("salon-1", "member-1");
+  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), [["salon-1"], ["salon-1"]]);
+  respond = () => Response.json({ code: "P0001", message: "No." }, { status: 400 });
+  await answerInvitation("invitation-1", "stylist", true);
+  await removeMember("salon-1", "member-1");
+  assert.equal(settleAfterChange.mock.callCount(), 2);
 });
 
 test("a role that shares someone's calendar is emailed to them to accept, not reported as changed", async () => {
@@ -1634,6 +2121,184 @@ test("the invitation email route refuses anyone who couldn't have sent it", asyn
     const { POST, emailInvitation } = appInvitationRoute(setup);
     assert.equal((await POST(post(body, headers))).status, status);
     assert.equal(emailInvitation.mock.callCount(), 0);
+  }
+});
+
+// Client emails that BlendIQ asks for, with the database answering as it would for the caller.
+function clientEmails({ user = {}, visit = {}, contact, profile, claim = "send", deliver } = {}) {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  const sender = user && { ...account.user, email_confirmed_at: "2026-01-01", user_metadata: { full_name: "Jane Doe" }, ...user };
+  const saved = visit && {
+    appointment_id: 7, identity_id: "maya", client_name: "Maya Rivera", client_email: null, services: "Balayage",
+    appointment_date: "2099-01-06", appointment_start_time: "10:00:00", status: "confirmed", ...visit,
+  };
+  const requests = [];
+  const claims = [];
+  const mail = [];
+  mock.method(globalThis, "fetch", async (url, request) => {
+    const { pathname, searchParams } = new URL(url);
+    requests.push([pathname, new Headers(request.headers).get("authorization"), searchParams]);
+    if (pathname.endsWith("/user")) {
+      return sender ? Response.json(sender) : Response.json({ error_code: "bad_jwt", msg: "Invalid token" }, { status: 403 });
+    }
+    if (pathname.endsWith("/Appointments")) return Response.json(saved ? [saved] : []);
+    if (pathname.endsWith("/IdentityContacts")) return Response.json(contact === null ? [] : [{ email: "maya@example.org", ...contact }]);
+    return Response.json([{ display_name: "Jane’s Chair", email: "jane@example.org", ...profile }]);
+  });
+  const emails = importTS("lib/client-emails.ts", {
+    "server-only": {},
+    "@/lib/salon/access": {
+      salonService: () => ({ rpc: async (name, args) => (claims.push([name, args]), { data: claim, error: null }) }),
+    },
+    "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
+  });
+  const { POST } = importTS("app/api/client-email/route.ts", { "@/lib/client-emails": emails });
+  const send = async (body = {}, headers = { authorization: "Bearer example-token" }) => {
+    const response = await POST(post({ appointmentId: 7, update: "bookingConfirmed", ...body }, headers));
+    return { status: response.status, ...(await response.json()) };
+  };
+  return { send, mail, claims, requests };
+}
+
+test("BlendIQ can have a client emailed about their appointment", async () => {
+  const { send, mail, claims, requests } = clientEmails();
+  assert.deepEqual(await send(), { status: 200, result: "sent" });
+  assert.deepEqual(claims, [["claim_client_email", { p_appointment_id: 7, p_sender: account.user.id }]]);
+  const [message] = mail;
+  assert.equal(message.subject, "Your appointment is confirmed");
+  assert.deepEqual(message.to, { name: "", address: "maya@example.org" });
+  assert.deepEqual(message.from, { name: "Jane’s Chair via BlendIQ", address: "site@example.org" });
+  assert.equal(message.replyTo.address, "jane@example.org");
+  assert.match(message.text, /^Hi Maya, Jane’s Chair confirmed your appointment on Tuesday, January 6 at 10:00 AM\. Service: Balayage\./);
+  assert.match(message.html, />Jane’s Chair<\/strong>/);
+  assert.doesNotMatch(message.html, /<a |undefined/);
+  // Only ever their own appointments, never as the server.
+  for (const [, authorization] of requests) assert.equal(authorization, "Bearer example-token");
+  const [, , filters] = requests.find(([path]) => path.endsWith("/Appointments"));
+  assert.equal(filters.get("user_id"), `eq.${account.user.id}`);
+});
+
+test("a stylist who shows no address keeps theirs private", async () => {
+  const { send, mail } = clientEmails({ profile: { email: null, display_name: null } });
+  assert.equal((await send()).result, "sent");
+  assert.equal(mail[0].replyTo, undefined);
+  assert.equal(mail[0].from.name, "Jane Doe via BlendIQ");
+  assert.match(mail[0].text, /replies to this email aren’t read/);
+  assert.ok(!JSON.stringify(mail[0]).includes(account.user.email));
+});
+
+test("names can’t put links or markup in a client's email", async () => {
+  const { send, mail } = clientEmails({
+    visit: { client_name: "<b>Win</b> https://evil.example/x", services: "see evil.example/now " + "x".repeat(200) },
+    profile: { display_name: "Jane\r\nBcc: x@evil.example" },
+  });
+  assert.equal((await send()).result, "sent");
+  assert.doesNotMatch(mail[0].text, /evil\.example|https:\/\//);
+  assert.doesNotMatch(mail[0].html, /<b>/);
+  assert.doesNotMatch(mail[0].from.name, /[\r\n]/);
+  assert.ok(mail[0].text.length < 600);
+});
+
+test("clients only hear what is true of their appointment", async () => {
+  for (const [setup, body, status] of [
+    [{ user: null }, {}, 401],
+    [{}, { update: "anything" }, 400],
+    [{}, { update: "toString" }, 400],
+    [{}, { appointmentId: "7" }, 400],
+    [{ visit: null }, {}, 404],
+    // Still a request, already canceled, and in the past.
+    [{ visit: { status: "requested" } }, {}, 409],
+    [{ visit: { status: "confirmed" } }, { update: "cancelled" }, 409],
+    [{ visit: { appointment_date: "2020-01-01" } }, {}, 409],
+  ]) {
+    const { send, mail, claims } = clientEmails(setup);
+    assert.equal((await send(body)).status, status);
+    assert.equal(mail.length + claims.length, 0);
+  }
+  const { send } = clientEmails();
+  assert.equal((await send({}, {})).status, 401);
+  for (const [update, visitStatus] of [["bookingDenied", "denied"], ["seriesCancelled", "cancelled"], ["booked", null]]) {
+    const { send, mail } = clientEmails({ visit: { status: visitStatus } });
+    assert.equal((await send({ update })).result, "sent");
+    assert.equal(mail.length, 1);
+  }
+});
+
+test("limits and problems with a client's email are reported", async () => {
+  for (const [setup, result] of [
+    [{ claim: "recipient" }, "client"],
+    [{ claim: "sender" }, "sender"],
+    [{ claim: "site" }, "failed"],
+    [{ claim: "closed" }, "failed"],
+    [{ contact: { email: " " } }, "no_address"],
+    [{ contact: null }, "no_address"],
+    [{ contact: { email: "maya@example.org,kit@example.org" } }, "failed"],
+    [{ user: { email_confirmed_at: undefined } }, "failed"],
+    [{ deliver: async () => ({ accepted: [] }) }, "failed"],
+  ]) {
+    const { send, mail } = clientEmails(setup);
+    assert.equal((await send()).result, result);
+    assert.equal(mail.length, 0);
+  }
+  // Someone who asked online but isn't a client yet only has the address they typed.
+  const typed = clientEmails({ contact: null, visit: { client_email: "rose@example.org" } });
+  assert.equal((await typed.send()).result, "sent");
+  assert.equal(typed.mail[0].to.address, "rose@example.org");
+});
+
+test("BlendIQ can have an invitation to a book emailed", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  const shareId = "33333333-3333-4333-8333-333333333333";
+  const share = { share_id: shareId, email: "bea@example.org", status: "invited" };
+  async function ask({ mine = [share], user = {}, claim = "send", body = { shareId }, headers = { authorization: "Bearer example-token" } } = {}) {
+    const sender = user && { ...account.user, email_confirmed_at: "2026-01-01", user_metadata: { full_name: "Sam O.\nhttps://evil.example" }, ...user };
+    const mail = [];
+    const claims = [];
+    mock.method(globalThis, "fetch", async (url, request) => {
+      assert.equal(new Headers(request.headers).get("authorization"), "Bearer example-token");
+      if (new URL(url).pathname.endsWith("/user")) {
+        return sender ? Response.json(sender) : Response.json({ error_code: "bad_jwt", msg: "Invalid token" }, { status: 403 });
+      }
+      return Response.json({ mine });
+    });
+    const emails = importTS("lib/share-emails.ts", {
+      "server-only": {}, "@/lib/seo": { SITE_URL: site },
+      "@/lib/salon/access": {
+        salonService: () => ({ rpc: async (...args) => (claims.push(args), { data: claim, error: null }) }),
+      },
+      "@/lib/mail": mailer(async (message) => (mail.push(message), { accepted: [message.to.address] })),
+    });
+    const { POST } = importTS("app/api/share-email/route.ts", { "@/lib/share-emails": emails });
+    const response = await POST(post(body, headers));
+    return { status: response.status, ...(await response.json()), mail, claims };
+  }
+
+  const { result, mail, claims } = await ask();
+  assert.equal(result, "sent");
+  assert.deepEqual(claims, [["claim_share_email", { p_share_id: shareId, p_sender: account.user.id }]]);
+  assert.equal(mail[0].to.address, "bea@example.org");
+  assert.ok(mail[0].text.includes(account.user.email));
+  assert.doesNotMatch(mail[0].subject + mail[0].text, /evil\.example/);
+
+  for (const [setup, status] of [
+    [{ headers: {} }, 401],
+    [{ user: null }, 401],
+    [{ body: { shareId: "1" } }, 400],
+    // Somebody else's, and one that was already answered.
+    [{ mine: [] }, 404],
+    [{ mine: [{ ...share, status: "accepted" }] }, 404],
+  ]) {
+    const refused = await ask(setup);
+    assert.equal(refused.status, status);
+    assert.equal(refused.mail.length + refused.claims.length, 0);
+  }
+  for (const [setup, expected] of [
+    [{ claim: "recipient" }, "recipient"], [{ claim: "sender" }, "sender"], [{ claim: "closed" }, "failed"],
+    [{ user: { email_confirmed_at: undefined } }, "failed"],
+  ]) {
+    const limited = await ask(setup);
+    assert.equal(limited.result, expected);
+    assert.equal(limited.mail.length, 0);
   }
 });
 

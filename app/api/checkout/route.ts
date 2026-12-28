@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
-import { PRO_LOOKUP_KEY, PRO_MONTHLY_CENTS } from "@/lib/plan";
+import { isBillingPeriod, isPaidPlan } from "@/lib/plan";
+import { planPrice } from "@/lib/plan-prices";
 import { getBillingAccount } from "@/lib/billing";
 import { SITE_URL } from "@/lib/seo";
 
@@ -23,7 +24,9 @@ export async function POST(req: Request) {
     const account = await getBillingAccount();
     if (!account) return NextResponse.json({ error: "Please sign in to subscribe." }, { status: 401 });
     const body = await req.json().catch(() => null);
-    if (body?.lookupKey !== PRO_LOOKUP_KEY) {
+    const plan = body?.plan;
+    const every = body?.every ?? "month";
+    if (!isPaidPlan(plan) || !isBillingPeriod(every)) {
       return NextResponse.json({ error: "Invalid subscription plan." }, { status: 400 });
     }
     if (account.hasSubscription) {
@@ -32,25 +35,14 @@ export async function POST(req: Request) {
         { status: 409 },
       );
     }
+    if (account.paidBy && !account.paidBy.endsAt) {
+      return NextResponse.json({ error: `${account.paidBy.name} already pays for your BlendIQ Pro.` }, { status: 409 });
+    }
     // Without the browser key the payment form cannot load, so don't open a session.
     if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) throw new Error("Stripe is not configured.");
     const stripe = getStripe();
-    const prices = await stripe.prices.list({
-      lookup_keys: [PRO_LOOKUP_KEY],
-      active: true,
-      type: "recurring",
-      limit: 1,
-    });
-
-    const price = prices.data[0];
-
-    if (
-      !price ||
-      price.recurring?.interval !== "month" ||
-      price.recurring.interval_count !== 1 ||
-      price.currency !== "usd" ||
-      price.unit_amount !== PRO_MONTHLY_CENTS
-    ) {
+    const price = await planPrice(stripe, { plan, every });
+    if (!price) {
       return NextResponse.json({ error: "This plan is temporarily unavailable." }, { status: 503 });
     }
 

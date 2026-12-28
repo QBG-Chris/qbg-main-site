@@ -1,5 +1,5 @@
 import { Download, ReceiptText } from "lucide-react";
-import { changePlanCancellation } from "@/app/account/billing/actions";
+import { changePlanCancellation, stayOnPlan, switchPlan } from "@/app/account/billing/actions";
 import { PayInvoice } from "@/components/billing/pay-invoice";
 import { PaymentMethodForm } from "@/components/billing/payment-method-form";
 import { ProfileForm } from "@/components/billing/profile-form";
@@ -10,8 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { formatRent as formatMoney } from "@/lib/booth-rentals";
+import { monthlyPrice, PLANS, priceOf, yearlySaving, type PlanOption } from "@/lib/plan";
 import { formatRole } from "@/lib/utils";
-import { CANCEL_REASONS, type BillingOverview, type BillingScope } from "@/lib/self-service-billing";
+import { CANCEL_REASONS, teamOf, type BillingOverview, type BillingScope, type PlanChanges } from "@/lib/self-service-billing";
 
 const day = (seconds: number) =>
   new Date(seconds * 1000).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
@@ -20,8 +21,110 @@ const invoiceStatuses: Record<string, string> = {
   paid: "Paid", open: "Unpaid", void: "Voided", uncollectible: "Written off",
 };
 
-function Plan({ scope, subscription }: { scope: BillingOverview["scope"]; subscription: NonNullable<BillingOverview["subscription"]> }) {
-  const { status, cents, schedule, until, ending, canCancel, cash, owesCash } = subscription;
+/** Moving between plans, or between months and years. Nothing is charged before its amount has been shown. */
+function ChangePlan({ plan, until }: { plan: PlanChanges; until: number | null }) {
+  const { current, now, later, scheduled, awaitsPayment } = plan;
+  if (awaitsPayment) {
+    return (
+      <p role="alert" className="text-sm font-medium text-destructive">
+        Your move to another plan is waiting for its payment. Pay the open invoice below to finish.
+      </p>
+    );
+  }
+  if (scheduled) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm">
+          You’ll move to BlendIQ {PLANS[scheduled.plan].name}, paid {scheduled.every}ly, on {day(scheduled.on)}.
+        </p>
+        <ActionForm key="stay" action={stayOnPlan} submitLabel="Stay on my plan" variant="outline" />
+      </div>
+    );
+  }
+  if (!current) return null;
+
+  const { name } = PLANS[current.plan];
+  const end = until ? day(until) : "the period you’ve paid for ends";
+  /** What a move is called, such as "Upgrade to Pro, paid yearly" or "Pay yearly". */
+  const labelOf = (to: PlanOption, verb: string) =>
+    to.plan === current.plan
+      ? `Pay ${to.every}ly`
+      : `${verb} to ${PLANS[to.plan].name}${to.every === current.every ? "" : `, paid ${to.every}ly`}`;
+  return (
+    <div className="space-y-3">
+      {now.map(({ cents, at, ...to }) => {
+        const saving = to.every === current.every ? null : yearlySaving(to.plan);
+        return (
+          <Editor key={`${to.plan}-${to.every}`} label={labelOf(to, "Upgrade")}>
+            <ActionForm action={switchPlan.bind(null, to, at)} submitLabel={`Pay ${formatMoney(cents)} and change`}>
+              {to.plan !== current.plan && (
+                <ul className="space-y-1.5 text-sm">
+                  {PLANS[to.plan].features.map((feature) => <li key={feature}>{feature}</li>)}
+                </ul>
+              )}
+              <p className="text-sm text-muted-foreground">
+                You pay {formatMoney(cents)} today. That’s {PLANS[to.plan].name} for {to.every === current.every ? "the rest of this period" : `a ${to.every}`},
+                with what’s left of your {name} payment already taken off. Then it’s {priceOf(to)} a {to.every}
+                {saving && `, which saves ${saving} a year over paying monthly`}.
+              </p>
+            </ActionForm>
+          </Editor>
+        );
+      })}
+      {later.map((to) => (
+        <Editor key={`${to.plan}-${to.every}`} label={labelOf(to, "Change")}>
+          <ActionForm action={switchPlan.bind(null, to, null)} submitLabel={labelOf(to, "Change")} variant="outline">
+            <p className="text-sm text-muted-foreground">
+              Nothing changes until {end}. Then it’s {priceOf(to)} a {to.every}.
+              {to.plan !== current.plan && " Teams and automatic texts stop then, and everything you’ve saved stays."}
+            </p>
+          </ActionForm>
+        </Editor>
+      ))}
+    </div>
+  );
+}
+
+/** Ending a plan, or keeping it after all. A team's plan ends for everyone it covers. */
+function CancelPlan({ scope, name, until, ending, locked }: {
+  scope: BillingScope; name: string; until: number | null; ending: boolean;
+  /** The salon pays now, so there's no plan of their own to keep. */
+  locked: boolean;
+}) {
+  const isTeam = teamOf(scope) !== null;
+  if (ending) {
+    return locked ? null : (
+      <ActionForm key="keep" action={changePlanCancellation.bind(null, scope, false)} submitLabel={isTeam ? "Keep paying for the team" : "Keep my plan"} />
+    );
+  }
+  const end = until ? day(until) : "the period you’ve paid for ends";
+  return (
+    <Editor label={isTeam ? "Stop paying for the team" : "Cancel plan"}>
+      <ActionForm
+        key="cancel" action={changePlanCancellation.bind(null, scope, true)}
+        submitLabel={isTeam ? "Stop at the end of this period" : "Cancel at the end of this period"} variant="destructive"
+      >
+        <p className="text-sm text-muted-foreground">
+          {isTeam
+            ? `Everyone keeps BlendIQ Pro until ${end}. Then each person has the plan they pay for themselves, or Free. Everything they’ve saved stays.`
+            : `You keep ${name} until ${end}. Then you’re on Free, and everything you’ve saved stays.`}
+        </p>
+        <label className="block space-y-1.5 text-sm font-medium">
+          <span className="block">Why are you {isTeam ? "stopping" : "canceling"}? (optional)</span>
+          <select name="reason" defaultValue="" className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm">
+            <option value="">Choose a reason</option>
+            {Object.entries(CANCEL_REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </ActionForm>
+    </Editor>
+  );
+}
+
+function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scope" | "plan" | "paidBy"> & {
+  subscription: NonNullable<BillingOverview["subscription"]>;
+}) {
+  const { status, cents, seats, schedule, until, ending, canCancel, cash, owesCash } = subscription;
   const ended = status === "canceled" || status === "incomplete_expired";
   return (
     <div className="space-y-4">
@@ -31,44 +134,41 @@ function Plan({ scope, subscription }: { scope: BillingOverview["scope"]; subscr
         )}
         <Badge variant={ended ? "outline" : "default"}>{cash ? "Cash payments" : formatRole(status)}</Badge>
       </div>
+      {seats !== null && !ended && (
+        <p className="text-sm">
+          BlendIQ Pro for {seats === 1 ? "1 person" : `${seats} people`}, at {monthlyPrice("pro")} each. When someone joins
+          or leaves the team, your next bill makes up the difference.
+        </p>
+      )}
       {!cash && (status === "past_due" || status === "unpaid") && (
         <p role="alert" className="text-sm font-medium text-destructive">
           {owesCash
             ? "You still have unpaid rent from when you paid in cash. Pay it below, or in cash at your salon."
-            : "Your last payment didn’t go through. Check your payment method, then pay the open invoice below."}
+            : `Your last payment didn’t go through. Check your payment method, then pay the open invoice below.${
+                seats === null ? "" : " Until then, your team doesn’t have BlendIQ Pro."}`}
         </p>
       )}
       {!ended && until && (
         <p className="text-sm text-muted-foreground">
-          {ending ? `Ends on ${day(until)}. You won’t be charged after that.` : `${cash ? "Next rent is due" : "Renews"} on ${day(until)}.`}
+          {ending ? `Ends on ${day(until)}. ${seats === null ? "You won’t be charged after that." : "If the team has grown since your last bill, a final one covers that."}` : `${cash ? "Next rent is due" : "Renews"} on ${day(until)}.`}
         </p>
       )}
       {scope === "rent" && !ended && (
         <p className="text-sm text-muted-foreground">Rent follows your signed contract. Contact your salon to change or end it.</p>
       )}
-      {canCancel && (ending ? (
-        <ActionForm key="keep" action={changePlanCancellation.bind(null, false)} submitLabel="Keep my plan" />
-      ) : (
-        <Editor label="Cancel plan">
-          <ActionForm key="cancel" action={changePlanCancellation.bind(null, true)} submitLabel="Cancel at the end of this period" variant="destructive">
-            <p className="text-sm text-muted-foreground">
-              {until ? `You keep BlendIQ Pro until ${day(until)}.` : "You keep BlendIQ Pro until the period you’ve paid for ends."}
-            </p>
-            <label className="block space-y-1.5 text-sm font-medium">
-              <span className="block">Why are you canceling? (optional)</span>
-              <select name="reason" defaultValue="" className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm">
-                <option value="">Choose a reason</option>
-                {Object.entries(CANCEL_REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-          </ActionForm>
-        </Editor>
-      ))}
+      {plan && !paidBy && <ChangePlan plan={plan} until={until} />}
+      {canCancel && (
+        <CancelPlan
+          scope={scope} name={plan?.current ? `BlendIQ ${PLANS[plan.current.plan].name}` : "your plan"} until={until} ending={ending}
+          locked={Boolean(paidBy && !paidBy.endsAt)}
+        />
+      )}
     </div>
   );
 }
 
-const planTitles: Record<BillingScope, string> = { blendiq: "BlendIQ Pro", rent: "Rent payments" };
+const planTitle = (scope: BillingScope) =>
+  teamOf(scope) ? "BlendIQ Pro for your team" : scope === "rent" ? "Rent payments" : "Your BlendIQ plan";
 const details = {
   id: "billing-details", title: "Billing details", description: "Shown on your invoices. Receipts go to this email address.",
 };
@@ -76,16 +176,17 @@ const invoiceRow = "flex flex-wrap items-center justify-between gap-3 px-3.5 py-
 
 /** Everything the Stripe customer portal offered, on this site. */
 export function BillingManager({ billing }: { billing: BillingOverview }) {
-  const { scope, subscription, paymentMethod, profile, invoices } = billing;
+  const { scope, subscription, plan, paidBy, paymentMethod, profile, invoices } = billing;
+  const title = plan?.current ? `BlendIQ ${PLANS[plan.current.plan].name}` : planTitle(scope);
   const cash = Boolean(subscription?.cash);
   const { address } = profile;
   const locality = [address.city, [address.state, address.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const contact = [profile.name, profile.email, profile.phone, address.line1, address.line2, locality].filter(Boolean);
   return (
     <div className="space-y-6">
-      <DashboardSection id="plan" title={planTitles[scope]}>
+      <DashboardSection id="plan" title={title}>
         {subscription
-          ? <Plan scope={scope} subscription={subscription} />
+          ? <Plan {...{ scope, subscription, plan, paidBy }} />
           : <p className="text-sm text-muted-foreground">You don’t have an active subscription.</p>}
       </DashboardSection>
 
@@ -156,7 +257,7 @@ export function BillingManagerSkeleton({ scope }: { scope: BillingScope }) {
   return (
     <div className="space-y-6">
       <LoadingStatus>Loading your billing…</LoadingStatus>
-      <DashboardSection id="plan" title={planTitles[scope]}>
+      <DashboardSection id="plan" title={planTitle(scope)}>
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <p><strong className="text-2xl"><Skeleton className="w-24" /></strong> <Skeleton className="w-24" /></p>

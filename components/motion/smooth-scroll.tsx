@@ -4,6 +4,14 @@ import { useEffect } from "react";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 
+let scroller: Lenis | undefined;
+
+/** Moves the page at once, for changes that animate themselves. Ends any glide that's still going. */
+export function jumpTo(top: number) {
+  if (scroller) scroller.scrollTo(top, { immediate: true, force: true });
+  else window.scrollTo({ top, behavior: "instant" });
+}
+
 /**
  * Inertial smooth scrolling for mouse wheels and trackpads (touch scrolling stays native).
  * Lenis turns itself off for visitors who prefer reduced motion, and in-page anchor
@@ -22,7 +30,12 @@ export default function SmoothScroll() {
       virtualScroll: () => !document.body.hasAttribute("data-scroll-locked"),
     });
 
-    return () => lenis.destroy();
+    scroller = lenis;
+
+    return () => {
+      scroller = undefined;
+      lenis.destroy();
+    };
   }, []);
 
   return null;

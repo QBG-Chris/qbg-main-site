@@ -10,5 +10,5 @@ export const metadata = createPageMetadata({
 });
 
 export default function Page() {
-  return <FocusAreaPage {...focusAreas["licensed-professionals"]} />;
+  return <FocusAreaPage id="licensed-professionals" {...focusAreas["licensed-professionals"]} />;
 }

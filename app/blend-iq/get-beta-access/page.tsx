@@ -26,7 +26,7 @@ export default function GetBetaAccessPage() {
           <span className="mr-2 size-1.5 rounded-full bg-primary" aria-hidden="true" />
           Request early access
         </Badge>
-        <h1 className="qbg-rise mt-6 text-center text-5xl font-black uppercase tracking-[-0.05em] [--rise-delay:80ms] sm:text-6xl">
+        <h1 className="blendiq-title qbg-rise mt-6 text-center [--rise-delay:80ms]">
           Beta test <span className="qbg-pink-gradient-text">BlendIQ</span>
         </h1>
         <p className="qbg-rise mt-4 text-center text-lg text-muted-foreground [--rise-delay:160ms]">

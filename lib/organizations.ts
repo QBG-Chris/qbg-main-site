@@ -102,9 +102,21 @@ export async function getOrganizationPeople(organizationId: OrganizationId): Pro
   return data;
 }
 
+/** Who pays for the team's BlendIQ. `needs_payment` is only told to the people who can fix it. */
+export type TeamPlan = { salon_pays: boolean; ends_at: string | null; needs_payment: boolean; people: number };
+
+/** Null when it can't be loaded, so that the page never says someone else pays when it doesn't know. */
+export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamPlan | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("team_plan", { p_organization_id: organizationId });
+  if (error) console.error("Unable to load who pays for a team.", error);
+  return error ? null : data;
+}
+
 /** An invitation waiting for the signed-in person. `current_role` is set when they're already a member. */
 export type MyInvitation = {
   invitation_id: string;
+  organization_id: string;
   name: string | null;
   role: AssignableRole;
   current_role: OrganizationRole | null;

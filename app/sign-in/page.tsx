@@ -120,7 +120,7 @@ export default function SignInPage() {
 
   return (
     <main className="qbg-container qbg-section min-h-[75vh]">
-      <Card className="mx-auto max-w-md border-primary/10 bg-card/90 py-6 sm:p-4 shadow-xl shadow-primary/5">
+      <Card className="mx-auto max-w-md rounded-3xl border-primary/10 bg-card/90 py-6 sm:p-4 shadow-xl shadow-primary/5">
         <CardHeader className="justify-items-center text-center">
           <Image
             src="/icon1.png"

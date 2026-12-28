@@ -9,7 +9,7 @@ export default async function OrganizationLayout({
   const { membership } = await requireOrganizationManager((await params).organizationId);
   return (
     <>
-      <PageHeader eyebrow="Members and roles" title={membership.organizationName} badge={<Badge>{roleLabel(membership.role)}</Badge>} />
+      <PageHeader eyebrow="Your team" title={membership.organizationName} badge={<Badge>{roleLabel(membership.role)}</Badge>} />
       {children}
     </>
   );

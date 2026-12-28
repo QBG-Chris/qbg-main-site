@@ -36,6 +36,7 @@ function ChristmasSnow() {
       <div
         ref={banks}
         aria-hidden="true"
+        data-snow-banks
         className="pointer-events-none absolute inset-0 z-40 hidden overflow-hidden christmas:block print:hidden [&>canvas]:absolute"
       />
     </>

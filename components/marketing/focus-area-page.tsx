@@ -1,17 +1,19 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+import FocusAreaArt, { type FocusAreaId } from "./focus-area-art";
 
 type FocusAreaPageProps = {
+  id: FocusAreaId;
   title: string;
   description: string;
-  image: string;
+  tone: string;
   topics: string[];
 };
 
-export default function FocusAreaPage({ title, description, image, topics }: FocusAreaPageProps) {
+export default function FocusAreaPage({ id, title, description, tone, topics }: FocusAreaPageProps) {
   return (
     <main>
       <section className="qbg-section relative isolate overflow-hidden">
@@ -19,7 +21,7 @@ export default function FocusAreaPage({ title, description, image, topics }: Foc
         <div className="qbg-container grid grid-cols-1 items-start gap-12 lg:grid-cols-[minmax(18rem,24rem)_1fr] lg:gap-16">
           <div className="min-w-0 lg:pt-6">
             <p className="qbg-eyebrow qbg-rise">Classes for</p>
-            <h1 className="qbg-rise mt-3 text-[clamp(1.75rem,8.5vw,3rem)] font-bold tracking-[-0.045em] [--rise-delay:80ms] sm:text-5xl xl:text-6xl">
+            <h1 className="qbg-title qbg-rise mt-3 [--rise-delay:80ms]">
               {title}
             </h1>
             <p className="qbg-rise mt-6 max-w-2xl text-lg leading-8 text-muted-foreground [--rise-delay:160ms]">
@@ -37,20 +39,13 @@ export default function FocusAreaPage({ title, description, image, topics }: Foc
             </div>
           </div>
           <div className="qbg-rise mx-auto w-full max-w-sm space-y-6 lg:order-first [--rise-delay:200ms] lg:mx-0">
-            <div className="mx-auto w-full max-w-xs">
-              <Image
-                src={image}
-                alt={`${title} education at Quantum Beauty Group`}
-                width={400}
-                height={400}
-                className="aspect-square w-full rounded-[1.5rem] border border-border object-cover shadow-xl"
-                loading="eager"
-              />
+            <div aria-hidden="true" className={cn("live-card relative mx-auto aspect-[5/4] w-full overflow-hidden rounded-3xl border border-border", tone)}>
+              <FocusAreaArt id={id} />
             </div>
-            <Card className="shadow-sm">
+            <Card className="rounded-3xl shadow-sm">
               <CardHeader>
                 <p className="qbg-eyebrow">Class topics</p>
-                <CardTitle className="mt-2 text-2xl">Shape a class for your team</CardTitle>
+                <CardTitle className="mt-2 text-2xl font-bold">Shape a class for your team</CardTitle>
               </CardHeader>
               <CardContent>
                 <ul className="grid gap-3">

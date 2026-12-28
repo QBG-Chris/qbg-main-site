@@ -1,13 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { focusAreas } from "@/components/marketing/focus-areas";
+import FocusAreaCards from "@/components/marketing/focus-area-cards";
+import BlendIqCard from "@/components/home/blendiq-card";
 import BookAClassSelector from "@/components/home/BookAClass";
 import VideoBanner from "@/components/home/VideoHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { monthlyPrice } from "@/lib/plan";
 import { createPageMetadata } from "@/lib/seo";
+import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
 
 export const metadata = createPageMetadata({
   title: "Beauty Education & Salon Tools",
@@ -28,7 +30,7 @@ export default function Home() {
               <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
               Education in motion
             </p>
-            <h1 className="qbg-rise mt-6 text-balance text-[clamp(2.5rem,9vw,4rem)] font-bold leading-[1.03] tracking-[-0.045em] [--rise-delay:80ms] lg:text-[clamp(3.25rem,5vw,4.25rem)]">
+            <h1 className="qbg-title qbg-rise mt-6 [--rise-delay:80ms]">
               Beauty education and software that move{" "}
               <span className="qbg-pink-gradient-text">with you.</span>
             </h1>
@@ -72,7 +74,7 @@ export default function Home() {
         <div className="qbg-container grid gap-12 lg:grid-cols-[.7fr_1.3fr]">
           <div data-reveal>
             <p className="qbg-eyebrow">Who we are</p>
-            <h2 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">
+            <h2 className="qbg-heading mt-4">
               We do the studying. You keep your passion.
             </h2>
           </div>
@@ -88,7 +90,7 @@ export default function Home() {
               We turn research, experience, and real salon challenges into learning that fits your life—in
               person, virtually, and through BlendIQ.
             </p>
-            <Button asChild variant="outline" className="mt-3">
+            <Button asChild variant="outline" className="mt-3 rounded-full text-foreground">
               <Link href="/about">
                 Meet the team
                 <ArrowRight />
@@ -102,58 +104,14 @@ export default function Home() {
         <div className="qbg-container">
           <div data-reveal className="mx-auto max-w-2xl text-center">
             <p className="qbg-eyebrow">What we teach</p>
-            <h2 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">
+            <h2 className="qbg-heading mt-4">
               Grow the craft and the career.
             </h2>
             <p className="mt-5 text-lg text-muted-foreground">
               Choose a focus area and shape a class around the skills your team needs next.
             </p>
           </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {Object.values(focusAreas).map((area, index) => {
-              return (
-                <Link
-                  key={area.href}
-                  href={area.href}
-                  data-reveal
-                  style={{ "--reveal-delay": `${index * 90}ms` } as React.CSSProperties}
-                  className="group min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Card className="h-full gap-3 rounded-2xl py-0 shadow-sm transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-xl group-hover:shadow-primary/10 group-hover:ring-primary/30 sm:gap-4">
-                    <div className="relative h-36 overflow-hidden sm:h-44">
-                      <Image
-                        src={area.image}
-                        alt=""
-                        fill
-                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
-                        className="object-contain transition-transform duration-500 group-hover:scale-105"
-                      />
-                    </div>
-                    <CardHeader className="px-5">
-                      <CardTitle as="h3" className="text-xl font-bold">
-                        {area.title}
-                      </CardTitle>
-                      <CardDescription className="leading-5 sm:leading-6">{area.summary}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-1 flex-col px-5 pb-5">
-                      <ul className="hidden flex-1 space-y-2 text-sm text-muted-foreground sm:block">
-                        {area.topics.map((topic) => (
-                          <li key={topic} className="flex items-start gap-1.5 sm:items-center sm:gap-2">
-                            <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary sm:mt-0" />
-                            {topic}
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="flex items-center gap-1 text-sm font-semibold text-primary sm:mt-5">
-                        Explore classes{" "}
-                        <ArrowRight className="size-4 shrink-0 transition-transform group-hover:translate-x-1" />
-                      </p>
-                    </CardContent>
-                  </Card>
-                </Link>
-              );
-            })}
-          </div>
+          <FocusAreaCards />
         </div>
       </section>
 
@@ -164,16 +122,23 @@ export default function Home() {
         />
         <div className="qbg-container mx-auto grid items-center gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12">
           <div data-reveal>
-            <Badge variant="outline">Pre-release</Badge>
-            <p className="qbg-gradient-text mt-5 w-fit text-5xl font-black tracking-[-0.06em] sm:text-6xl">
-              BlendIQ
-            </p>
-            <h2 className="mt-5 text-3xl font-bold tracking-tight sm:text-4xl">
+            <div className="flex flex-wrap items-center gap-3">
+              <Image src={blendiqIcon} alt="" className="size-11" />
+              <p className="text-2xl font-extrabold tracking-tight">BlendIQ</p>
+              <Badge variant="outline" className="ml-1">In beta</Badge>
+            </div>
+            <h2 className="qbg-heading mt-6">
               Salon software without the clutter.
             </h2>
-            <p className="mt-5 text-lg leading-8 text-muted-foreground">
-              Booking, client notes, formulas, finances, inventory, and reminders—designed around the way
-              independent beauty professionals actually work.
+            <p className="mt-5 text-lg leading-8 text-pretty text-muted-foreground">
+              Take bookings, keep every client’s formulas and see what you really earn, all in one app.
+            </p>
+            <p className="mt-4 text-lg leading-8 text-pretty text-muted-foreground">
+              <strong className="font-semibold text-foreground">Start free, and stay free as long as you like.</strong>{" "}
+              When you want more, plans begin at {monthlyPrice("plus")} a month, and Pro brings in your whole team.{" "}
+              <Link href="/blend-iq/compare-plans" className="font-semibold text-primary underline underline-offset-4">
+                Compare plans
+              </Link>
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild className="rounded-full">
@@ -186,15 +151,7 @@ export default function Home() {
               </Button>
             </div>
           </div>
-          <Image
-            data-reveal
-            src="https://srsntfksbi7e9pli.public.blob.vercel-storage.com/images/blendiq/blendiq_hero.png"
-            alt="BlendIQ dashboard on a phone"
-            width={2160}
-            height={2160}
-            sizes="(min-width: 1280px) 40rem, (min-width: 1024px) 50vw, (min-width: 768px) 42rem, 100vw"
-            className="mx-auto -my-6 h-auto w-full max-w-2xl [--reveal-delay:150ms] lg:my-0"
-          />
+          <div data-reveal className="max-lg:mt-6 [--reveal-delay:150ms]"><BlendIqCard /></div>
         </div>
       </section>
 
@@ -202,7 +159,7 @@ export default function Home() {
         <div className="qbg-container">
           <div data-reveal className="mx-auto max-w-2xl text-center">
             <p className="qbg-eyebrow">Let’s learn together</p>
-            <h2 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Book a class</h2>
+            <h2 className="qbg-heading mt-4">Book a class</h2>
             <p className="mt-5 text-lg text-muted-foreground">
               Tell us what your team needs. We’ll help shape the right virtual or in-person experience.
             </p>

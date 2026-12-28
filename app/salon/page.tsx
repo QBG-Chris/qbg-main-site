@@ -29,10 +29,10 @@ export default function SalonPage() {
               <Scissors aria-hidden="true" className="size-4" />
               Coming soon to Evansville
             </p>
-            <p className="qbg-rise mt-7 text-sm font-bold uppercase tracking-[0.2em] text-muted-foreground [--rise-delay:80ms]">
+            <p className="qbg-eyebrow qbg-rise mt-7 text-muted-foreground [--rise-delay:80ms]">
               Quantum Beauty Group Salon
             </p>
-            <h1 className="qbg-rise mt-4 text-balance text-5xl font-bold leading-[1.05] tracking-[-0.045em] [--rise-delay:160ms] sm:text-6xl lg:text-7xl">
+            <h1 className="qbg-title qbg-rise mt-4 [--rise-delay:160ms]">
               A new home <br className="hidden sm:block" />
               <span className="qbg-pink-gradient-text">for beauty.</span>
             </h1>
@@ -66,7 +66,7 @@ export default function SalonPage() {
             <div className="pt-7">
               <div className="flex items-center gap-2 text-primary">
                 <MapPin aria-hidden="true" className="size-5 shrink-0" />
-                <h2 className="text-sm font-bold uppercase tracking-[0.18em]">Our new location</h2>
+                <h2 className="qbg-eyebrow">Our new location</h2>
               </div>
               <address className="mt-5 text-2xl font-semibold not-italic leading-relaxed tracking-tight sm:text-3xl">
                 1730 N Burkhardt Rd.<br />
@@ -99,8 +99,8 @@ export default function SalonPage() {
       <section className="border-t border-border bg-card/50 py-14 sm:py-16" aria-labelledby="opening-updates-heading">
         <div className="qbg-container">
           <div className="mx-auto max-w-2xl text-center" data-reveal>
-            <p className="text-sm font-bold uppercase tracking-[0.2em] text-primary">Getting ready to welcome you</p>
-            <h2 id="opening-updates-heading" className="mt-4 text-balance text-3xl font-bold tracking-tight sm:text-4xl">
+            <p className="qbg-eyebrow">Getting ready to welcome you</p>
+            <h2 id="opening-updates-heading" className="qbg-heading mt-4">
               Good things are taking shape.
             </h2>
             <p className="mt-5 text-lg leading-8 text-muted-foreground">

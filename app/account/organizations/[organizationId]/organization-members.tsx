@@ -9,7 +9,10 @@ import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import {
   assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel, type AssignableRole,
 } from "@/lib/organization-roles";
-import { offerTo, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople } from "@/lib/organizations";
+import {
+  offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
+} from "@/lib/organizations";
+import { teamPrice } from "@/lib/plan";
 import { ROSTER_PATH } from "@/lib/salon/access";
 import { changeRole, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
 
@@ -19,6 +22,8 @@ type Organization = {
   viewer: { userId: string; role: string };
   /** Whether this is the Quantum Beauty Group organization, whose roles also open parts of this site. */
   qbg: boolean;
+  /** Who pays for BlendIQ, or null when that couldn't be loaded. */
+  plan: TeamPlan | null;
 };
 
 const grid = "mt-7 grid items-start gap-6 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
@@ -57,7 +62,7 @@ function Panel({ group, label, children }: { group: string; label: ReactNode; ch
   );
 }
 
-function MemberRow({ member, offer, organizationId, viewer, qbg }: Organization & {
+function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organization & {
   member: OrganizationMember;
   /** A role they were offered and haven't accepted yet. */
   offer?: OrganizationInvitation;
@@ -115,6 +120,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg }: Organization 
               {name} loses access to this organization right away. Their own calendar and clients stay with them. If they
               shared their calendar, this organization keeps their sales totals up to today.
               {qbg && " Their salon portal login and booth rent don’t change."}
+              {plan?.salon_pays && " You stop paying for their BlendIQ, and your next bill goes down to match."}
             </p>
             <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />
           </Panel>
@@ -174,9 +180,37 @@ function RolesCard({ members, qbg = false }: { members?: OrganizationMember[]; q
   );
 }
 
+const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
+
+/** Whether the team pays for BlendIQ together, and the way to change it. */
+function PlanCard({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
+  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, people } = plan;
+  return (
+    <DashboardSection id="plans" title="BlendIQ plans">
+      <div className="space-y-4 text-sm">
+        {owes ? (
+          <p role="alert" className="font-medium text-destructive">
+            The last payment for the team didn’t go through, so nobody has BlendIQ Pro from it right now.
+          </p>
+        ) : pays ? (
+          <p>
+            You pay for everyone’s BlendIQ Pro: {people === 1 ? "1 person" : `${people} people`}, {teamPrice(people)} a month.
+            {endsAt && ` You stop paying on ${planDay.format(new Date(endsAt))}.`}
+          </p>
+        ) : (
+          <p>Each person pays for their own BlendIQ. You can pay for the whole team instead.</p>
+        )}
+        <Link href={`${organizationPath(organizationId)}/billing`} className="inline-block font-medium text-primary hover:underline">
+          {owes ? "Fix the payment" : pays ? "Manage payments" : "Pay for the team"}
+        </Link>
+      </div>
+    </DashboardSection>
+  );
+}
+
 /** Who is in the organization, the role each of them has, and the invitations still waiting. */
 export function OrganizationMembers({ members, invitations, ...organization }: Organization & OrganizationPeople) {
-  const { organizationId, viewer, qbg } = organization;
+  const { organizationId, viewer, qbg, plan } = organization;
   const waiting = invitations.filter((invitation) => !members.some((member) => offerTo(member, [invitation])));
 
   return (
@@ -196,6 +230,12 @@ export function OrganizationMembers({ members, invitations, ...organization }: O
                 <p className="text-sm text-muted-foreground">
                   We’ll email them a link to sign in with this address and accept. They can also accept in the BlendIQ app. The invitation is open for 14 days.
                 </p>
+                {plan?.salon_pays && !plan.ends_at && (
+                  <p className="text-sm font-medium">
+                    You pay for everyone’s BlendIQ Pro. If they join, that goes from {teamPrice(plan.people)} to{" "}
+                    {teamPrice(plan.people + 1)} a month.
+                  </p>
+                )}
               </ActionForm>
             </Editor>
             <ul className="divide-y divide-border">
@@ -221,7 +261,10 @@ export function OrganizationMembers({ members, invitations, ...organization }: O
           </DashboardSection>
         )}
       </div>
-      <RolesCard members={members} qbg={qbg} />
+      <div className="space-y-6">
+        {plan && <PlanCard plan={plan} organizationId={organizationId} />}
+        <RolesCard members={members} qbg={qbg} />
+      </div>
     </div>
   );
 }

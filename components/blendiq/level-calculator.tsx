@@ -25,17 +25,17 @@ export default function LevelCalculator() {
 
   return (
     <>
-      <div data-reveal className="flex flex-wrap items-end justify-between gap-x-16 gap-y-5">
-        <h2 id="level-calculator-title" className="blendiq-heading">
+      <div className="flex flex-wrap items-end justify-between gap-x-16 gap-y-4">
+        <h3 className="blendiq-demo-heading">
           <span className="block">You have {withArticle(low)} and {withArticle(high)}.</span>
           <span className="block">You need {withArticle(desired)}.</span>
-        </h2>
+        </h3>
         <p className="max-w-md text-lg leading-8 text-pretty text-muted-foreground">
           The level calculator works out how much of each to mix. This is the same math the app uses, and it’s free to keep.
         </p>
       </div>
 
-      <div data-reveal className="mt-10 [--reveal-delay:100ms] lg:mt-12">
+      <div className="mt-9">
         {/* A shortcut for pointers. The labeled buttons below do the same for everyone. */}
         <div aria-hidden="true" className="flex h-64 items-end">
           {hairLevels.map(({ level, color, text }) => {
@@ -59,7 +59,7 @@ export default function LevelCalculator() {
           })}
         </div>
 
-        <div className="grid items-center gap-x-14 gap-y-8 rounded-b-3xl border border-t-0 border-border bg-card p-5 text-card-foreground sm:p-8 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:p-10">
+        <div className="grid items-center gap-x-14 gap-y-8 rounded-b-3xl border border-t-0 border-border bg-background p-5 sm:p-8 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:p-10">
           <div className="grid gap-x-10 gap-y-4 sm:grid-cols-2 xl:gap-y-6">
             <Stepper label="Low level" value={low} min={1} max={desired - 1} onChange={(value) => setLevels({ low: value, desired, high })} />
             <Stepper label="Desired level" value={desired} min={low + 1} max={high - 1} onChange={(value) => setLevels({ low, desired: value, high })} />
@@ -104,7 +104,7 @@ type StepperProps = {
 
 function Stepper({ label, value, min, max, step = 1, unit = "", onChange }: StepperProps) {
   const buttonClass =
-    "grid size-11 cursor-pointer place-items-center rounded-full border border-border bg-background transition-colors hover:bg-muted aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-background";
+    "grid size-11 cursor-pointer place-items-center rounded-full border border-border bg-card transition-colors hover:bg-muted aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-card";
   // Stays focusable at its limit, so keyboard users keep their place.
   const button = (next: number, name: string, icon: ReactNode) => {
     const disabled = next < min || next > max;

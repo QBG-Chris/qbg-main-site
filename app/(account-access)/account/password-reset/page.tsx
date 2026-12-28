@@ -115,7 +115,7 @@ export default function ResetPasswordPage() {
   const updating = step === "update";
   return (
     <main className="qbg-container qbg-section min-h-[75vh]">
-      <Card className="mx-auto max-w-md bg-card/90 py-6 shadow-xl shadow-primary/5 sm:p-4">
+      <Card className="mx-auto max-w-md rounded-3xl bg-card/90 py-6 shadow-xl shadow-primary/5 sm:p-4">
         <CardHeader>
           <h1 className="text-3xl font-bold tracking-tight">
             {updating ? "Choose a new password" : "Reset password"}

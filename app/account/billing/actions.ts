@@ -2,17 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import { isBillingPeriod, isPaidPlan, PLANS, type PlanOption } from "@/lib/plan";
 import {
+  billingPath,
+  changePlan,
   createCardSetup,
   finishCardSetup,
+  keepPlan,
   openInvoicePayment,
   setPlanCancellation,
   updateBillingProfile,
   type BillingProfile,
   type BillingScope,
 } from "@/lib/self-service-billing";
-
-const paths: Record<BillingScope, string> = { blendiq: "/account/billing", rent: "/account/salon/billing" };
 
 // Each helper finds the signed-in person's own Stripe customer before acting.
 export async function startCardUpdate(scope: BillingScope): Promise<{ clientSecret?: string; error?: string }> {
@@ -33,7 +35,7 @@ export async function finishCardUpdate(scope: BillingScope, setupIntentId: strin
       ? "Couldn’t turn on card payments. Refresh this page to check how your rent is paid, then try again."
       : "Couldn’t save your payment method. Your previous one is still in use. Try again." };
   }
-  revalidatePath(paths[scope]);
+  revalidatePath(billingPath(scope));
   return { success: automatic ? "Automatic card payments are on." : "Payment method updated." };
 }
 
@@ -79,18 +81,50 @@ export async function saveBillingProfile(scope: BillingScope, value: BillingProf
     console.error("Couldn’t save billing details.", error);
     return { error: "Couldn’t save your billing details. Try again." };
   }
-  revalidatePath(paths[scope]);
+  revalidatePath(billingPath(scope));
   return { success: "Billing details updated." };
 }
 
-export async function changePlanCancellation(cancel: boolean, _: FormResult, form: FormData): Promise<FormResult> {
+export async function switchPlan({ plan, every }: PlanOption, quotedAt: number | null): Promise<FormResult> {
+  if (!isPaidPlan(plan) || !isBillingPeriod(every)) return { error: "Choose a plan." };
+  let result: Awaited<ReturnType<typeof changePlan>>;
+  try {
+    result = await changePlan({ plan, every }, typeof quotedAt === "number" ? quotedAt : null);
+  } catch (error) {
+    console.error("Couldn’t change a plan.", error);
+    return { error: "Couldn’t change your plan. Refresh this page to check it, then try again." };
+  }
+  revalidatePath(billingPath("blendiq"));
+  if (result === "unpaid")
+    return { error: "Your payment didn’t go through, so your plan hasn’t changed. Pay the open invoice below within a day to finish." };
+  const name = `BlendIQ ${PLANS[plan].name}, paid ${every}ly`;
+  return { success: result === "changed"
+    ? `You’re on ${name}. The app shows a new plan in a moment.`
+    : `You’ll move to ${name}, when the period you’ve paid for ends.` };
+}
+
+export async function stayOnPlan(): Promise<FormResult> {
+  try {
+    await keepPlan();
+  } catch (error) {
+    console.error("Couldn’t undo a plan change.", error);
+    return { error: "Couldn’t update your plan. Refresh this page and try again." };
+  }
+  revalidatePath(billingPath("blendiq"));
+  return { success: "You’ll stay on your plan." };
+}
+
+export async function changePlanCancellation(
+  scope: BillingScope, cancel: boolean, _: FormResult, form: FormData,
+): Promise<FormResult> {
   const reason = form.get("reason");
   try {
-    await setPlanCancellation(cancel, typeof reason === "string" ? reason : null);
+    await setPlanCancellation(scope, cancel, typeof reason === "string" ? reason : null);
   } catch (error) {
     console.error("Couldn’t change a plan’s cancellation.", error);
     return { error: "Couldn’t update your plan. Refresh this page and try again." };
   }
-  revalidatePath(paths.blendiq);
+  revalidatePath(billingPath(scope));
+  if (scope !== "blendiq") return { success: cancel ? "The salon will stop paying when this period ends." : "The salon will keep paying for the team." };
   return { success: cancel ? "Your plan is set to end." : "Your plan will keep renewing." };
 }

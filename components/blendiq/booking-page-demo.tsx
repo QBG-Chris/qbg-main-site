@@ -36,9 +36,9 @@ export default function BookingPageDemo() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-x-16 gap-y-7">
-        <div data-reveal>
-          <h2 id="booking-page-title" className="blendiq-heading max-w-2xl">Your booking page, in your colors</h2>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-pretty text-muted-foreground">
+        <div>
+          <h3 className="blendiq-demo-heading">Your booking page, in your colors</h3>
+          <p className="mt-4 max-w-xl text-lg leading-8 text-pretty text-muted-foreground">
             Put one link in your bio. Clients pick a service, see your real openings and send a request, no account
             needed. Slide the bar to try a color.
           </p>
@@ -64,7 +64,7 @@ export default function BookingPageDemo() {
         </div>
       </div>
 
-      <div data-reveal style={style} className="mt-10 grid grid-cols-1 gap-7 [--reveal-delay:100ms] lg:mt-12 lg:grid-cols-[minmax(0,1fr)_19.5rem]">
+      <div style={style} className="mt-9 grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_19.5rem]">
         <ProfilePicture />
         <BookingSteps />
       </div>
@@ -77,7 +77,6 @@ function ProfilePicture() {
     <div
       role="img"
       aria-label="Maya Brooks’s booking page at blendiqbooking.com/maya-brooks, with an introduction, a button to book and contact details."
-      data-snow="card"
       className="flex flex-col overflow-hidden rounded-3xl border border-border shadow-2xl shadow-black/10 dark:shadow-black/40"
     >
       <p className="flex items-center gap-2.5 border-b border-border bg-muted px-5 py-3 text-sm">

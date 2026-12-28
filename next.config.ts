@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     agentUpgrade: "security",
   },
   images: {
+    // AVIF makes the team's cut-out photos much smaller. Browsers without it get WebP.
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [
       {
         protocol: "https",
