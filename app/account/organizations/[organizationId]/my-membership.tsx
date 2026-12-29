@@ -4,7 +4,7 @@ import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
 import { Editor } from "@/components/business-dashboard/record-fields";
 import { Badge } from "@/components/ui/badge";
 import type { MyPlace, OrganizationMember, TeamPlan } from "@/lib/organizations";
-import { checkoutPath, PLANS } from "@/lib/plan";
+import { checkoutPath } from "@/lib/plan";
 import { agreement, membershipLabel, placeLabel, termsOf } from "@/lib/team-terms";
 import { leaveTeam } from "../actions";
 
@@ -24,18 +24,18 @@ export function MyMembership({ place, members, plan, userId }: {
               <p>
                 <strong>{membershipLabel(terms, true)}.</strong>
                 {mine?.has_membership === false && (paysOwn
-                  ? " You don’t have it yet."
-                  : " It starts once the salon’s billing is on.")}
+                  ? " You don’t have it yet. The team’s other pages open once you do."
+                  : " It starts, and the team’s other pages open, once the salon’s billing is on.")}
               </p>
               {paysOwn && mine?.has_membership === false && (
-                <Link href={checkoutPath({ plan: terms.membership, every: "month" })} className="inline-block font-medium text-primary hover:underline">
-                  Start BlendIQ {PLANS[terms.membership].name}
+                <Link href={checkoutPath({ plan: "pro", every: "month" })} className="inline-block font-medium text-primary hover:underline">
+                  Start BlendIQ Pro
                 </Link>
               )}
               <ul className="list-disc space-y-2 pl-5">{agreement(terms).map((point) => <li key={point}>{point}</li>)}</ul>
             </>
           )}
-          {!terms && <p>You joined with a role only. The salon can offer you an employment type and a membership, and you’d see what they mean before you accept.</p>}
+          {!terms && <p>You joined with a role only. The salon can offer you an employment type and say who pays for your Pro, and you’d see what they mean before you accept.</p>}
         </div>
       </DashboardSection>
       <DashboardSection id="members" title="Who’s here">

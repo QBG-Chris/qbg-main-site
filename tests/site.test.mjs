@@ -159,6 +159,7 @@ const yearlyCents = { plus: 8900, pro: 18900 };
 const setYearly = (cents) => { for (const plan of plans.PAID_PLANS) plans.PLANS[plan].year.cents = cents?.[plan] ?? null; };
 setYearly(yearlyCents);
 const planPrices = importTS("lib/plan-prices.ts", { "server-only": {}, "@/lib/plan": plans });
+const planSchedule = importTS("lib/plan-schedule.ts", { "server-only": {} });
 const plusPrice = { ...price, id: "price_plus", lookup_key: "plus-monthly", unit_amount: 899 };
 const yearly = { interval: "year", interval_count: 1 };
 const proYear = { ...price, id: "price_pro_year", lookup_key: "pro-yearly", unit_amount: yearlyCents.pro, recurring: yearly };
@@ -257,12 +258,15 @@ test("checkout sells a year only when both plans have a price for it", async () 
   assert.equal(plans.checkoutPath(plusYearly), "/blend-iq/go-pro?plan=plus&every=year");
 });
 
-test("the real yearly prices are both set or both missing", () => {
-  const { PLANS } = importTS("lib/plan.ts");
-  const [plus, pro] = [PLANS.plus, PLANS.pro].map(({ year }) => year.cents);
-  assert.equal(plus === null, pro === null);
-  // A year that costs more than twelve months is a typo.
-  if (plus !== null) assert.ok(plus <= PLANS.plus.month.cents * 12 && pro <= PLANS.pro.month.cents * 12 && plus < pro);
+test("the prices are the ones in Stripe, and a team pays 2% less for each person, up to 20%", () => {
+  const { PLANS, offersYearly, yearlySaving, teamDiscount, teamCents, describeTeam } = importTS("lib/plan.ts");
+  assert.deepEqual([PLANS.plus, PLANS.pro].map(({ month, year }) => [month.cents, year.cents]), [[899, 8999], [1899, 18999]]);
+  assert.deepEqual([offersYearly(), yearlySaving("plus"), yearlySaving("pro")], [true, "$17.89", "$37.89"]);
+  // The same amounts are in the database's member_terms_test.ts and the app's team_price_test.dart.
+  for (const [people, percent, month, year] of [
+    [0, 0, 0, 0], [1, 2, 1861, 18619], [3, 6, 5355, 53577], [4, 8, 6988, 69916], [10, 20, 15192, 151992], [11, 20, 16711, 167191],
+  ]) assert.deepEqual([teamDiscount(people), teamCents(people, "month"), teamCents(people, "year")], [percent, month, year]);
+  assert.deepEqual([describeTeam(1, "month"), describeTeam(4, "year"), describeTeam(0, "month")], ["1 person at $18.99, less 2%", "4 people at $189.99, less 8%", ""]);
 });
 
 test("a higher plan never has less than the one below it", () => {
@@ -295,11 +299,12 @@ function selfService(stripe, {
     "@/lib/billing": { getBillingAccount: async () => user && billing },
     "@/lib/plan": plans,
     "@/lib/plan-prices": planPrices,
+    "@/lib/plan-schedule": planSchedule,
     "@/lib/organizations": {
       organizationPath: (id) => "/account/organizations/" + id,
       requireOrganizationManager: async (id) => { if (!manages.includes(id)) throw new Error("Not found"); },
     },
-    "@/lib/salon-plans": { salonPlanState: async () => ({ plan: teamPlan }), settleSalonPlan },
+    "@/lib/salon-plans": { ...salonPlans(), salonPlanState: async () => ({ plan: teamPlan }), settleSalonPlan },
     "@/lib/salon/rent": {
       rentCustomer: async () => ({ stripe, customer: myRent, subscription: stripe.rentSubscription ?? (async () => null) }),
     },
@@ -451,7 +456,7 @@ test("plans end after the paid period and rent cannot be canceled by the renter"
   });
   const plan = await getBillingOverview("blendiq");
   assert.deepEqual(plan.subscription, {
-    status: "active", cents: 1899, seats: null, schedule: "every month", until: 1800000000, ending: false, canCancel: true, cash: false, owesCash: false,
+    status: "active", cents: 1899, team: null, schedule: "every month", until: 1800000000, ending: false, canCancel: true, cash: false, owesCash: false,
   });
   assert.deepEqual(plan.invoices.map(({ id, due }) => [id, due]), [["in_open", 899], ["in_paid", 0]]);
   assert.equal((await getBillingOverview("rent")).subscription.canCancel, false);
@@ -502,16 +507,20 @@ test("someone whose salon pays can't restart a plan of their own until it stops"
 });
 
 const team = "44444444-4444-4444-8444-444444444444";
+/** A team discount as Stripe shows it on a subscription. */
+const teamDiscountOf = (percent) => ({ id: `di_${percent}`, source: { type: "coupon", coupon: `blendiq-team-${percent}` } });
+
 test("a team's billing opens only for the people who manage it", async () => {
   const asked = [];
   const subscription = {
-    id: "sub_team", status: "active", cancel_at_period_end: false, customer: "cus_team",
-    items: { data: [{ quantity: 4, current_period_end: 1800000000, price }, { quantity: 2, current_period_end: 1800000000, price: plusPrice }] },
+    id: "sub_team", status: "active", cancel_at_period_end: false, customer: "cus_team", metadata: { qbg_team: team }, discounts: [teamDiscountOf(8)],
+    items: { data: [{ id: "si_1", quantity: 4, current_period_end: 1800000000, price }] },
   };
   const stripe = {
+    prices: { list: priceList },
     subscriptions: { retrieve: async (id) => (asked.push(id), subscription), update: async (...args) => asked.push(args) },
     customers: { retrieve: async (id) => (asked.push(id), { invoice_settings: {} }) },
-    invoices: { list: async ({ customer }) => (asked.push(customer), { data: [] }) },
+    invoices: { list: async ({ customer }) => (asked.push(customer), { data: [] }), createPreview: async () => ({ amount_due: 69552 }) },
   };
   const settleSalonPlan = mock.fn(async () => {});
   const teamPlan = { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_team" };
@@ -526,7 +535,9 @@ test("a team's billing opens only for the people who manage it", async () => {
 
   const { getBillingOverview, setPlanCancellation, billingPath } = selfService(stripe, { teamPlan, settleSalonPlan, manages: [team] });
   const { subscription: shown, plan } = await getBillingOverview(`team-${team}`);
-  assert.deepEqual([shown.cents, shown.seats, shown.canCancel, plan], [4 * 1899 + 2 * 899, { plus: 2, pro: 4 }, true, null]);
+  assert.deepEqual([shown.cents, shown.team, shown.canCancel], [6988, { people: 4, every: "month", percent: 8 }, true]);
+  // Everyone on a team has Pro, so it can only change how often it pays.
+  assert.deepEqual([plan.current, plan.now.map(({ plan, every, cents }) => [plan, every, cents]), plan.later], [proMonthly, [["pro", "year", 69552]], []]);
   assert.ok(!asked.includes(account.customerId));
   await setPlanCancellation(`team-${team}`, true, null);
   assert.deepEqual(asked.at(-1), ["sub_team", { cancel_at_period_end: true }]);
@@ -536,39 +547,90 @@ test("a team's billing opens only for the people who manage it", async () => {
   assert.equal(billingPath("rent"), "/account/salon/billing");
 });
 
+test("a team can move between months and years, and only that", async () => {
+  const scope = `team-${team}`;
+  const settled = [];
+  const on = (billed, changes = {}) => {
+    const plan = onPlan(billed, { metadata: { qbg_team: team }, discounts: [teamDiscountOf(8)], ...changes });
+    const settleSalonPlan = async (id) => settled.push(id);
+    return { ...plan, ...selfService(plan.stripe, { teamPlan: { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_1" }, settleSalonPlan, manages: [team] }) };
+  };
+  // A year starts today, and is charged now. The seats and the discount stay as they are.
+  const monthly = on(price);
+  assert.equal(await monthly.changePlan(proYearly, null, scope), "changed");
+  const [[, id, change]] = monthly.asked;
+  assert.deepEqual([id, change.items, change.billing_cycle_anchor, change.payment_behavior, change.metadata],
+    ["sub_1", [{ id: "si_1", price: proYear.id }], "now", "pending_if_incomplete", { qbg_next_period: "" }]);
+  assert.equal("discounts" in change, false);
+  await assert.rejects(monthly.changePlan(plusMonthly, null, scope), /can’t change that way/);
+
+  // Going back waits for the year to be up, and settling schedules it.
+  const byYear = on(proYear);
+  assert.equal(await byYear.changePlan(proMonthly, null, scope), "scheduled");
+  assert.deepEqual(byYear.asked, [["update", "sub_1", { metadata: { qbg_next_period: "month" } }]]);
+  assert.deepEqual(settled, [team, team]);
+  await assert.rejects(byYear.changePlan(plusYearly, null, scope), /can’t change that way/);
+
+  // Changing their mind, or stopping, also forgets it. Otherwise the next settling would schedule it again.
+  const waiting = { metadata: { qbg_team: team, qbg_next_period: "month" }, schedule: { id: "sched_1", phases: [] } };
+  const undone = on(proYear, waiting);
+  await undone.keepPlan(scope);
+  assert.deepEqual(undone.asked, [["update", "sub_1", { metadata: { qbg_next_period: "" } }], ["release", "sched_1"]]);
+  const stopped = on(proYear, waiting);
+  await stopped.setPlanCancellation(scope, true, null);
+  assert.deepEqual(stopped.asked, [...undone.asked, ["update", "sub_1", { cancel_at_period_end: true }]]);
+
+  const outsider = selfService(monthly.stripe, { teamPlan: { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_1" } });
+  await assert.rejects(outsider.changePlan(proYearly, null, scope), /Not found/);
+  await assert.rejects(outsider.keepPlan(scope), /Not found/);
+});
+
 // lib/salon-plans.ts for a salon that Stripe and the database remember.
-function salonPlans({ people = 3, plus, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [] } = {}) {
+function salonPlans({ people = 3, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [], decline } = {}) {
   const asked = [];
   const mail = [];
   const subscriptions = {
     sub_team: {
-      id: "sub_team", customer: "cus_team", status: "active", cancel_at_period_end: false, cancel_at: null,
-      metadata: { qbg_team: team }, items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price }] }, ...subscription,
+      id: "sub_team", customer: "cus_team", status: "active", cancel_at_period_end: false, cancel_at: null, pending_update: null, schedule: null,
+      metadata: { qbg_team: team }, discounts: [teamDiscountOf(6)],
+      items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price }] }, ...subscription,
     },
     sub_sam: { id: "sub_sam", status: "active", cancel_at_period_end: false, schedule: "sched_1", items: { data: [{ current_period_end: 1800000000, price: plusPrice }] } },
     sub_ending: { id: "sub_ending", status: "active", cancel_at_period_end: true, items: { data: [] } },
   };
   let saved = plan;
-  // Without `plus`, it's a database from before there was a choice.
-  const seats = { pro: people, plus };
+  const salon = { people };
+  const coupons = new Set();
   const stripe = {
     prices: { list: priceList },
     customers: { create: async (...args) => (asked.push(["customer", ...args]), { id: "cus_team" }) },
+    coupons: { create: async (coupon) => {
+      if (coupons.has(coupon.id)) throw Object.assign(new Error("It exists."), { code: "resource_already_exists" });
+      coupons.add(coupon.id);
+      asked.push(["coupon", coupon]);
+    } },
     subscriptions: {
       retrieve: async (id) => subscriptions[id],
-      update: async (id, change) => {
+      update: async (id, { ...change }) => {
+        delete change.expand;
         asked.push(["update", id, change]);
-        for (const { id: item, price: added, quantity, deleted } of change.items ?? []) {
-          const { data } = subscriptions[id].items;
-          if (deleted) data.splice(data.findIndex((one) => one.id === item), 1);
-          else if (item) data.find((one) => one.id === item).quantity = quantity;
-          else data.push({ id: "si_new", quantity, current_period_end: 1800000000, price: [price, plusPrice].find((one) => one.id === added) });
+        const refused = decline?.(change);
+        if (refused) return Object.assign(subscriptions[id], refused);
+        for (const { quantity } of change.items ?? []) subscriptions[id].items.data[0].quantity = quantity;
+        if (change.discounts !== undefined) {
+          subscriptions[id].discounts = (change.discounts || []).map(({ coupon, discount }) =>
+            (coupon ? teamDiscountOf(Number(coupon.split("-").at(-1))) : subscriptions[id].discounts.find((one) => one.id === discount)));
         }
         return subscriptions[id];
       },
       cancel: async (...args) => asked.push(["cancel", ...args]),
     },
-    subscriptionSchedules: { release: async (id) => asked.push(["release", id]) },
+    subscriptionSchedules: {
+      create: async (fields) => (asked.push(["schedule", fields]),
+        { id: "sched_2", phases: [{ start_date: 1797400000, end_date: 1800000000, items: [{ price: subscriptions.sub_team.items.data[0].price.id, quantity: subscriptions.sub_team.items.data[0].quantity }] }] }),
+      update: async (id, fields) => (asked.push(["phases", id, fields]), (subscriptions.sub_team.schedule = id)),
+      release: async (id) => (asked.push(["release", id]), (subscriptions.sub_team.schedule = null)),
+    },
     checkout: { sessions: {
       list: async () => ({ data: sessions }),
       expire: async (id) => asked.push(["expire", id]),
@@ -578,7 +640,7 @@ function salonPlans({ people = 3, plus, plan = null, own = [], closed = false, s
   };
   const service = {
     rpc: async (name) => name === "salon_plan_state"
-      ? { data: closed ? null : { name: "Studio Q. https://evil.example", people: seats.pro, plus_people: seats.plus, plan: saved, own_plans: own }, error: null }
+      ? { data: closed ? null : { name: "Studio Q. https://evil.example", people: salon.people, plan: saved, own_plans: own }, error: null }
       : { data: [team], error: null },
     from: (table) => {
       assert.equal(table, "salon_plans");
@@ -588,48 +650,113 @@ function salonPlans({ people = 3, plus, plan = null, own = [], closed = false, s
       return { upsert: save, update: save };
     },
   };
-  const module = importTS("lib/salon-plans.ts", {
-    "server-only": {}, "@/lib/plan": plans, "@/lib/plan-prices": planPrices, "@/lib/seo": { SITE_URL: site },
+  const loaded = importTS("lib/salon-plans.ts", {
+    "server-only": {}, "@/lib/plan": plans, "@/lib/plan-prices": planPrices, "@/lib/plan-schedule": planSchedule, "@/lib/seo": { SITE_URL: site },
     "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
     "@/lib/salon/access": { salonService: () => service },
     stripe: class { constructor() { return stripe; } },
   });
-  return { ...module, asked, mail, subscriptions, seats, saved: () => saved };
+  return { ...loaded, asked, mail, subscriptions, salon, stripe, saved: () => saved };
 }
 
-test("a salon's bill has a seat for each person on the team", async () => {
-  const { settleSalonPlan, asked, saved } = salonPlans({ people: 5 });
+test("a salon's bill has a seat for each person on the team, and the discount for that many", async () => {
+  const { settleSalonPlan, asked, saved, salon } = salonPlans({ people: 5 });
   await settleSalonPlan(team, "sub_team");
-  assert.deepEqual(asked, [["update", "sub_team", { items: [{ id: "si_1", quantity: 5 }], proration_behavior: "create_prorations" }]]);
-  const { seats, status, stripe_customer_id: customer, is_settled: settled, is_ending: ending, current_period_end: end } = saved();
-  assert.deepEqual([seats, status, customer, settled, ending, end], [5, "active", "cus_team", true, false, "2027-01-15T08:00:00.000Z"]);
+  assert.deepEqual(asked, [
+    ["coupon", { id: "blendiq-team-10", name: "Team discount", percent_off: 10, duration: "forever" }],
+    ["update", "sub_team", { items: [{ id: "si_1", quantity: 5 }], proration_behavior: "create_prorations", discounts: [{ coupon: "blendiq-team-10" }] }],
+  ]);
+  const { seats, billing_period: every, status, stripe_customer_id: customer, is_settled: settled, is_ending: ending, current_period_end: end } = saved();
+  assert.deepEqual([seats, every, status, customer, settled, ending, end], [5, "month", "active", "cus_team", true, false, "2027-01-15T08:00:00.000Z"]);
   // Doing it again, as Stripe's own event about that change does, asks for nothing.
   await settleSalonPlan(team, "sub_team");
-  assert.equal(asked.length, 1);
-});
+  assert.equal(asked.length, 2);
 
-test("a salon's bill has an item for each plan someone has from it", async () => {
-  const { settleSalonPlan, asked, saved, seats } = salonPlans({ people: 1, plus: 2 });
-  const settle = async (now) => {
-    Object.assign(seats, now);
+  const discounts = async (people) => {
+    salon.people = people;
     asked.length = 0;
     await settleSalonPlan(team, "sub_team");
-    return [asked.map(([, , { items }]) => items), [saved().seats, saved().plus_seats]];
+    return asked.filter(([what]) => what === "update").map(([, , change]) => change.discounts);
   };
-  // Plus is added beside Pro, and later changes with it in one go.
-  assert.deepEqual(await settle({}), [[[{ price: plusPrice.id, quantity: 2 }, { id: "si_1", quantity: 1 }]], [1, 2]]);
-  assert.deepEqual(await settle({}), [[], [1, 2]]);
-  assert.deepEqual(await settle({ pro: 2, plus: 1 }), [[[{ id: "si_new", quantity: 1 }, { id: "si_1", quantity: 2 }]], [2, 1]]);
-  // A plan nobody has any more comes off the bill.
-  assert.deepEqual(await settle({ pro: 0 }), [[[{ id: "si_1", deleted: true }]], [0, 1]]);
-  // With nobody left, the last item waits at nothing, because a subscription has to have one.
-  assert.deepEqual(await settle({ plus: 0 }), [[[{ id: "si_new", quantity: 0 }]], [0, 0]]);
-  assert.deepEqual(await settle({ pro: 1 }), [[[{ id: "si_new", deleted: true }, { price: price.id, quantity: 1 }]], [1, 0]]);
+  assert.deepEqual(await discounts(12), [[{ coupon: "blendiq-team-20" }]]);
+  // It stops at 20%, so an eleventh person or a thirteenth changes only the seats.
+  assert.deepEqual(await discounts(13), [undefined]);
+  // With nobody left, the item waits at nothing, because a subscription has to have one.
+  assert.deepEqual(await discounts(0), [""]);
+  assert.equal(saved().seats, 0);
+});
 
-  // A database that doesn't know about Plus isn't asked to save it.
-  const older = salonPlans({ people: 3 });
-  await older.settleSalonPlan(team, "sub_team");
-  assert.equal("plus_seats" in older.saved(), false);
+test("what someone took off a salon's bill by hand stays with the team discount", async () => {
+  const byHand = { id: "di_hand", source: { type: "coupon", coupon: { id: "founders" } } };
+  const { settleSalonPlan, asked } = salonPlans({ people: 4, subscription: { discounts: [byHand, teamDiscountOf(6)] } });
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked.at(-1)[2].discounts, [{ discount: "di_hand" }, { coupon: "blendiq-team-8" }]);
+});
+
+const teamYear = () => ({ items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price: proYear }] } });
+test("a salon that pays by the year is charged for someone new right away", async () => {
+  const grown = salonPlans({ people: 4, subscription: teamYear() });
+  await grown.settleSalonPlan(team, "sub_team");
+  const change = {
+    items: [{ id: "si_1", quantity: 4 }], proration_behavior: "always_invoice", discounts: [{ coupon: "blendiq-team-8" }],
+  };
+  assert.deepEqual(grown.asked.at(-1), ["update", "sub_team", { ...change, payment_behavior: "pending_if_incomplete" }]);
+  assert.deepEqual([grown.saved().seats, grown.saved().billing_period], [4, "year"]);
+
+  // A card that's declined leaves the plan as it was, so nobody else loses Pro. It isn't tried again until that invoice is settled.
+  const declined = salonPlans({ people: 4, subscription: teamYear(), decline: () => ({ pending_update: { expires_at: 1 } }) });
+  await declined.settleSalonPlan(team, "sub_team");
+  assert.deepEqual([declined.saved().seats, declined.saved().status], [3, "active"]);
+  declined.asked.length = 0;
+  await declined.settleSalonPlan(team, "sub_team");
+  assert.deepEqual(declined.asked, []);
+
+  // Stripe can't hold a change back for a bank account, so that one is charged as usual.
+  const bank = salonPlans({ people: 4, subscription: teamYear(), decline: ({ payment_behavior }) => {
+    if (payment_behavior) throw Object.assign(new Error("Not for this payment method."), { type: "StripeInvalidRequestError" });
+  } });
+  await bank.settleSalonPlan(team, "sub_team");
+  assert.deepEqual(bank.asked.at(-1), ["update", "sub_team", change]);
+  assert.equal(bank.saved().seats, 4);
+
+  // Nothing more is charged while an earlier payment is owed.
+  const owing = salonPlans({ people: 4, subscription: { ...teamYear(), status: "past_due" } });
+  await owing.settleSalonPlan(team, "sub_team");
+  assert.deepEqual([owing.asked, owing.saved().status], [[], "past_due"]);
+
+  // Whether the salon has paid is saved even when Stripe can't change the seats.
+  const down = salonPlans({ people: 4, subscription: { status: "past_due" }, decline: () => { throw new Error("Stripe is down"); } });
+  await assert.rejects(down.settleSalonPlan(team, "sub_team"), /Stripe is down/);
+  assert.deepEqual([down.saved().status, down.saved().seats], ["past_due", 3]);
+});
+
+test("a salon goes over to months when its year is up, with the team it has by then", async () => {
+  const { settleSalonPlan, asked, salon, subscriptions } = salonPlans({ subscription: { ...teamYear(), metadata: { qbg_team: team, qbg_next_period: "month" } } });
+  await settleSalonPlan(team, "sub_team");
+  const phases = (people, percent) => ["phases", "sched_2", {
+    end_behavior: "release", proration_behavior: "none",
+    phases: [
+      { items: [{ price: proYear.id, quantity: people }], discounts: [{ coupon: `blendiq-team-${percent}` }], start_date: 1797400000, end_date: 1800000000 },
+      { items: [{ price: price.id, quantity: people }], discounts: [{ coupon: `blendiq-team-${percent}` }], duration: { interval: "month", interval_count: 1 } },
+    ],
+  }];
+  assert.deepEqual(asked.splice(0).slice(1), [["schedule", { from_subscription: "sub_team" }], phases(3, 6)]);
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked, []);
+  // Stripe would put back the seats that the schedule was made with, so it's made again.
+  salon.people = 4;
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked.map(([what]) => what), ["coupon", "release", "update", "schedule", "phases"]);
+  assert.deepEqual(asked.at(-1), phases(4, 8));
+  // One that was lost is made again, and one for a plan that ends isn't.
+  subscriptions.sub_team.schedule = null;
+  asked.length = 0;
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked.map(([what]) => what), ["schedule", "phases"]);
+  Object.assign(subscriptions.sub_team, { schedule: null, cancel_at_period_end: true });
+  asked.length = 0;
+  await settleSalonPlan(team, "sub_team");
+  assert.deepEqual(asked, []);
 });
 
 test("people who pay for themselves stop once their salon pays", async () => {
@@ -640,9 +767,6 @@ test("people who pay for themselves stop once their salon pays", async () => {
   assert.deepEqual(asked, [["release", "sched_1"], ["update", "sub_sam", { cancel_at_period_end: true }]]);
   assert.deepEqual(mail.map(({ to }) => to.address), ["sam@example.org"]);
   assert.match(mail[0].text, /now pays for your BlendIQ Pro.*BlendIQ Plus won’t renew.*January 15, 2027/);
-  const plusSeat = salonPlans({ plus: 1, own: [{ ...own[0], seat: "plus" }] });
-  await plusSeat.settleSalonPlan(team, "sub_team");
-  assert.match(plusSeat.mail[0].text, /now pays for your BlendIQ Plus\./);
   assert.doesNotMatch(mail[0].subject + mail[0].text, /evil\.example/);
   assert.equal(saved().is_settled, true);
 
@@ -694,11 +818,11 @@ test("a salon's plan is never mixed up with another one", async () => {
 test("a team's checkout is for everyone on it, and only one is open", async () => {
   const manager = { id: "user-1", email: "sam@example.org" };
   const { openSalonCheckout, finishSalonCheckout, asked, saved } = salonPlans({ people: 4, sessions: [{ id: "cs_old" }] });
-  assert.deepEqual(await openSalonCheckout(team, manager), { clientSecret: "secret" });
-  const [[, customer], expired, [, session]] = asked;
+  assert.deepEqual(await openSalonCheckout(team, manager, "month"), { clientSecret: "secret" });
+  const [[, customer], expired, , [, session]] = asked;
   assert.deepEqual(customer.metadata, { qbg_team: team });
   assert.deepEqual(expired, ["expire", "cs_old"]);
-  assert.deepEqual(session.line_items, [{ price: price.id, quantity: 4 }]);
+  assert.deepEqual([session.line_items, session.discounts], [[{ price: price.id, quantity: 4 }], [{ coupon: "blendiq-team-8" }]]);
   assert.deepEqual([session.customer, session.metadata, session.subscription_data.metadata], ["cus_team", { qbg_team: team }, { qbg_team: team }]);
   // With someone's id on it, the webhook would make it their own plan.
   assert.equal(session.client_reference_id, undefined);
@@ -706,39 +830,18 @@ test("a team's checkout is for everyone on it, and only one is open", async () =
   await finishSalonCheckout(team, "cs_test_1");
   assert.equal(saved().status, "active");
   await assert.rejects(finishSalonCheckout("other", "cs_test_1"), /isn’t finished/);
-  assert.equal(await openSalonCheckout(team, manager), "paying");
+  assert.equal(await openSalonCheckout(team, manager, "month"), "paying");
 
-  const lines = async (seats) => {
-    const salon = salonPlans(seats);
-    const result = await salon.openSalonCheckout(team, manager);
-    return [result.clientSecret ?? result, salon.asked.find(([what]) => what === "checkout")?.[1].line_items];
-  };
-  assert.deepEqual(await lines({ people: 1, plus: 3 }), ["secret", [{ price: plusPrice.id, quantity: 3 }, { price: price.id, quantity: 1 }]]);
-  assert.deepEqual(await lines({ people: 0, plus: 1 }), ["secret", [{ price: plusPrice.id, quantity: 1 }]]);
-  assert.deepEqual(await lines({ people: 0, plus: 0 }), ["nobody", undefined]);
+  const byYear = salonPlans({ people: 1 });
+  await byYear.openSalonCheckout(team, manager, "year");
+  assert.deepEqual(byYear.asked.at(-1)[1].line_items, [{ price: proYear.id, quantity: 1 }]);
+  assert.equal(await salonPlans({ people: 0 }).openSalonCheckout(team, manager, "month"), "nobody");
 });
 
-test("a salon that gives someone Plus leaves them free to buy Pro", async () => {
+test("someone whose salon pays has nothing to buy until it stops", async () => {
   const services = { prices: { list: priceList }, checkout: { sessions: { create: async () => ({ client_secret: "secret" }) } } };
-  const buy = async (paidBy, plan) => (await billingRoute("checkout", { ...account, paidBy }, services)(post({ plan }))).status;
-  const salon = { name: "Studio", endsAt: null };
-  assert.deepEqual([await buy({ ...salon, plan: "plus" }, "plus"), await buy({ ...salon, plan: "plus" }, "pro")], [409, 200]);
-  assert.deepEqual([await buy({ ...salon, plan: "pro" }, "plus"), await buy({ ...salon, plan: "pro" }, "pro")], [409, 409]);
-
-  // Someone who already pays for more manages their own plan as usual.
-  const payer = async (own, seat) => {
-    const { getBillingAccount } = importTS("lib/billing.ts", {
-      "server-only": {}, "@/lib/plan": plans, "@/lib/auth": { getCurrentUser: async () => account.user },
-      "@/app/supabase/server": async () => ({
-        from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: own }) }) }) }),
-        rpc: async () => ({ data: seat && { name: "Studio", ends_at: null, tier: seat } }),
-      }),
-    });
-    return (await getBillingAccount()).paidBy?.plan;
-  };
-  const pro = { status: "active", tier: "pro" };
-  assert.deepEqual([await payer(null, "plus"), await payer(null, "pro"), await payer(null, null)], ["plus", "pro", undefined]);
-  assert.deepEqual([await payer(pro, "plus"), await payer(pro, "pro"), await payer({ ...pro, status: "canceled" }, "plus")], [undefined, "pro", "plus"]);
+  const buy = async (endsAt, plan) => (await billingRoute("checkout", { ...account, paidBy: { name: "Studio", endsAt } }, services)(post({ plan }))).status;
+  assert.deepEqual([await buy(null, "plus"), await buy(null, "pro"), await buy("2099-01-01T00:00:00Z", "pro")], [409, 409, 200]);
 });
 
 test("a plan that wasn't bought here counts as one, for as long as BlendIQ says it does", async () => {
@@ -767,8 +870,8 @@ test("a plan that wasn't bought here counts as one, for as long as BlendIQ says 
   }
   assert.equal((await lookUp(null)).given, null);
   // A plan that has ended isn't more than what their salon gives them.
-  assert.equal((await lookUp({ ...row, expires_at: "2020-01-01T00:00:00Z" }, "plus")).paidBy.plan, "plus");
-  assert.equal((await lookUp(row, "plus")).paidBy, null);
+  assert.deepEqual((await lookUp(row, "pro")).paidBy, { name: "Studio", endsAt: null });
+  assert.equal((await lookUp(row)).paidBy, null);
 
   assert.equal(plans.describeGiven({ plan: "pro", endsAt: null }), "You have BlendIQ Pro at no cost.");
   // It's still January 1 in the salon's time zone.
@@ -1951,8 +2054,8 @@ function organizations(respond) {
 }
 
 test("each page of a salon opens for the people it's for", async () => {
-  const commission = { employment_type: "commission", membership: "plus", billing: "organization" };
-  const renter = { employment_type: "booth_renter", membership: "pro", billing: "individual" };
+  const commission = { employment_type: "commission", billing: "organization" };
+  const renter = { employment_type: "booth_renter", billing: "individual" };
   const pages = (role, terms) => salonSections.SALON_SECTIONS.filter(({ id }) => salonSections.canOpen({ role, ...terms }, id)).map(({ id }) => id);
   // The same as in the app's salon_pages_test.dart.
   for (const [role, terms] of [["owner"], ["admin", commission], ["admin", renter]]) assert.equal(pages(role, terms).length, 10);
@@ -2044,10 +2147,11 @@ const formOf = (fields) => {
   for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) form.append(name, one);
   return form;
 };
-const commission = { employment_type: "commission", role: "stylist", membership: "plus", billing: "organization" };
-const renting = { employment_type: "booth_renter", role: "stylist", membership: "pro", billing: "individual" };
-const asArguments = ({ role, employment_type, membership, billing }) =>
-  ({ p_role: role, p_employment_type: employment_type, p_membership: membership, p_billing: billing });
+const commission = { employment_type: "commission", role: "stylist", billing: "organization" };
+const renting = { employment_type: "booth_renter", role: "stylist", billing: "individual" };
+// Everyone on a team has Pro, whatever a form says.
+const asArguments = ({ role, employment_type, billing }) =>
+  ({ p_role: role, p_employment_type: employment_type, p_membership: "pro", p_billing: billing });
 
 test("organization changes go through the database's team functions and only for managers", async () => {
   const { invitePerson, changeTerms, removeMember, handOver, withdrawInvitation, changeOwnerBilling, calls, refreshed, guard } = organizationActions();
@@ -2082,12 +2186,12 @@ test("commission is always billed to the organization, and every choice has to b
   const { invitePerson, changeTerms, changeOwnerBilling, calls } = organizationActions();
   // Browsers leave a locked field out, and someone could send the other one.
   for (const billing of [undefined, "individual"]) {
-    const { employment_type, membership, role } = commission;
-    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", employment_type, membership, role, ...(billing && { billing }) }));
-    assert.equal(calls.at(-1)[1].p_billing, "organization");
+    const { employment_type, role } = commission;
+    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", employment_type, membership: "plus", role, ...(billing && { billing }) }));
+    assert.deepEqual([calls.at(-1)[1].p_billing, calls.at(-1)[1].p_membership], ["organization", "pro"]);
   }
   const sent = calls.length;
-  for (const missing of ["employment_type", "role", "membership", "billing"]) {
+  for (const missing of ["employment_type", "role", "billing"]) {
     for (const value of ["", "everything"]) {
       assert.match((await changeTerms("salon-1", "member-1", {}, formOf({ ...renting, [missing]: value }))).error, /Choose an employment type/);
       assert.match((await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...renting, [missing]: value }))).error, /Choose an employment type/);
@@ -2097,18 +2201,19 @@ test("commission is always billed to the organization, and every choice has to b
   assert.equal(calls.length, sent);
 });
 
-test("the billing page changes a plan and leaves the rest of someone's terms alone", async () => {
+test("the billing page changes who pays and leaves the rest of someone's terms alone", async () => {
   const members = [
     { member_id: "sam", role: "stylist", ...commission }, { member_id: "bea", ...renting, role: "booth_renter" }, { member_id: "kit", role: "stylist" },
   ];
   const { changeSeat, calls, settleAfterChange } = organizationActions(() => Response.json("changed"), { members, invitations: [] });
-  await changeSeat("salon-1", "sam", {}, formOf({ membership: "pro", billing: "individual" }));
-  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "sam", ...asArguments({ ...commission, membership: "pro" }) });
-  await changeSeat("salon-1", "bea", {}, formOf({ membership: "plus", billing: "organization" }));
-  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "bea", ...asArguments({ ...renting, membership: "plus", billing: "organization" }) });
+  // The salon always pays for people on commission.
+  await changeSeat("salon-1", "sam", {}, formOf({ billing: "individual" }));
+  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "sam", ...asArguments(commission) });
+  await changeSeat("salon-1", "bea", {}, formOf({ billing: "organization" }));
+  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "bea", ...asArguments({ ...renting, billing: "organization" }) });
   assert.equal(settleAfterChange.mock.callCount(), 2);
   // Someone from before there were terms has to be given the rest first.
-  assert.match((await changeSeat("salon-1", "kit", {}, formOf({ membership: "pro", billing: "organization" }))).error, /under Team first/);
+  assert.match((await changeSeat("salon-1", "kit", {}, formOf({ billing: "organization" }))).error, /under Team first/);
   assert.equal(calls.length, 2);
 });
 
@@ -2121,11 +2226,11 @@ test("a salon's bill is checked after its people change, and not otherwise", asy
   await answerInvitation("invitation-1", shown, true);
   await removeMember("salon-1", "member-1");
   await changeTerms("salon-1", "member-1", {}, formOf(commission));
-  // The new owner gets Pro.
+  // Who owns the salon doesn't change who it pays for.
   await handOver("salon-1", "member-1");
   await assert.rejects(leaveTeam("salon-1"), /Redirected to \/account/);
   assert.deepEqual(calls.at(-1), ["remove_team_member", { p_member_id: "member-me" }]);
-  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), Array(5).fill(["salon-1"]));
+  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), Array(4).fill(["salon-1"]));
   respond = () => Response.json("asked");
   await changeTerms("salon-1", "member-1", {}, formOf(commission));
   respond = () => Response.json({ code: "P0001", message: "No." }, { status: 400 });
@@ -2133,7 +2238,7 @@ test("a salon's bill is checked after its people change, and not otherwise", asy
   await removeMember("salon-1", "member-1");
   assert.deepEqual(await handOver("salon-1", "member-1"), { error: "No." });
   assert.deepEqual(await leaveTeam("salon-1"), { error: "No." });
-  assert.equal(settleAfterChange.mock.callCount(), 5);
+  assert.equal(settleAfterChange.mock.callCount(), 4);
 });
 
 test("an invitation is accepted on the terms that were shown", async () => {
@@ -2141,18 +2246,18 @@ test("an invitation is accepted on the terms that were shown", async () => {
   // A stylist who rents a booth is stored with a role of their own, which is what the database compares.
   await answerInvitation("invitation-1", { role: "booth_renter", terms: renting }, true);
   assert.deepEqual(calls.at(-1), ["answer_team_terms", {
-    p_invitation_id: "invitation-1", p_accept: true, p_terms: { ...renting, role: "booth_renter" },
+    p_invitation_id: "invitation-1", p_accept: true, p_terms: { ...renting, membership: "pro", role: "booth_renter" },
   }]);
   await answerInvitation("invitation-1", { role: "stylist", terms: null }, true);
   assert.deepEqual(calls.at(-1), ["answer_team_invitation", { p_invitation_id: "invitation-1", p_role: "stylist", p_accept: true }]);
 
   const { termsOf, agreement, billingAgreement } = teamTerms;
   assert.deepEqual(termsOf({ ...renting, role: "booth_renter" }), renting);
-  assert.equal(termsOf({ role: "stylist", employment_type: null, membership: null, billing: null }), null);
+  assert.equal(termsOf({ role: "stylist", employment_type: null, billing: null }), null);
   assert.match(agreement(commission).join(" "), /are the salon’s.*keeps that record if you leave/);
   assert.match(agreement(renting).join(" "), /The salon keeps nothing if you leave/);
-  assert.match(billingAgreement(renting, { hasPlan: false, salonIsPaying: true }), /\$18\.99 a month/);
-  assert.match(billingAgreement(commission, { hasPlan: false, salonIsPaying: false }), /starting once it has set up billing/);
+  assert.match(billingAgreement(renting, { hasPlan: false, salonIsPaying: true }), /\$18\.99 a month or \$189\.99 a year\. The team’s pages open once you’ve started it/);
+  assert.match(billingAgreement(commission, { hasPlan: false, salonIsPaying: false }), /It starts, and the team’s pages open, once the salon has set up billing/);
 });
 
 test("a new salon is created once and opens its settings", async () => {
@@ -2262,7 +2367,7 @@ test("invitation emails name their sender and only link to the account page", as
   await send({ terms: { ...renting, role: "booth_renter" } });
   assert.match(mail[2].text, /Your role would be Stylist\. It’s for booth renter work, with BlendIQ Pro paid by you\./);
   await send({ terms: commission });
-  assert.match(mail[3].text, /for commission work, with BlendIQ Plus paid by the salon\./);
+  assert.match(mail[3].text, /for commission work, with BlendIQ Pro paid by the salon\./);
 });
 
 test("an organization's name can't add links, markup or a message to the email", async () => {

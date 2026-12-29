@@ -128,7 +128,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
         values: onlyPro,
       },
       { name: "Team sales", detail: "Owners and managers see totals for each stylist who shares their book.", values: onlyPro },
-      { name: "Salon-paid memberships", detail: "Choose Plus or Pro for each person, and whether the salon or they pay for it.", values: onlyPro },
+      { name: "Salon-paid memberships", detail: "Pay for your team’s Pro in one bill, with 2% off for each person, up to 20%.", values: onlyPro },
     ],
   },
   {

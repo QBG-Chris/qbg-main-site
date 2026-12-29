@@ -42,8 +42,7 @@ People change plans on `/account/billing`, and choose there to pay monthly or ye
 away and is charged the amount they were shown. A new year starts that day, with the
 rest of the old period taken off. Moving down to Plus or to months waits for the
 period they've paid for to end, with a Stripe subscription schedule. Going from Pro
-monthly to Plus yearly, or from Plus yearly to Pro monthly, takes two steps. Salons
-always pay for their team monthly.
+monthly to Plus yearly, or from Plus yearly to Pro monthly, takes two steps.
 
 ### Payments stay on this site
 
@@ -193,15 +192,25 @@ apply it after `teams`. Without it, nothing is emailed.
 
 ### Salons that pay for their team
 
-Whoever runs a salon chooses Plus or Pro for each person, and whether the salon or the
-person pays. The salon always pays for people on commission. Its billing is turned on at
-`/account/organizations/[organizationId]/billing`. The salon has its own Stripe
-customer, and one subscription with an item for Plus and one for Pro, each with a seat
-for every person the salon pays for. Its metadata `qbg_team` holds the organization's ID,
-and the webhook never saves it as one person's plan.
+Everyone on a team has Pro, and the team's pages open for each person once theirs has
+started. The salon always pays for people on commission, and whoever runs it chooses who
+pays for each booth renter. Its billing is turned on at
+`/account/organizations/[organizationId]/billing`, by the month or the year. The salon has
+its own Stripe customer, and one subscription to Pro with a seat for every person it pays
+for. When it pays for nobody, that stays at 0 seats until it does again. Its metadata
+`qbg_team` holds the organization's ID, and the webhook never saves it as one person's plan.
 
-A plan nobody has any more is taken off the subscription. When the salon pays for nobody,
-its last item stays with 0 seats until it does again.
+The salon saves 2% for each person it pays for, up to 20%, off its whole bill
+(`teamDiscount` in `lib/plan.ts`). In Stripe that's a coupon, `blendiq-team-8` for 8%, which
+`lib/salon-plans.ts` makes the first time it's needed and swaps when the team changes. The
+database and the app have the same prices and discount to show what a team costs, so change
+them together.
+
+A salon that pays monthly makes up the difference on its next bill when its team changes.
+One that pays yearly is charged for someone new right away. If that fails, Stripe holds the
+change back, and the people who had Pro keep it. Going from yearly to monthly waits for the
+year to be up: the metadata `qbg_next_period` remembers it, and the schedule in Stripe is
+made again from that each time the team changes.
 
 `settleSalonPlan` in `lib/salon-plans.ts` makes the bill match the team and saves it in
 `salon_plans`. It also stops the plans that people on the team pay for themselves from
@@ -221,9 +230,8 @@ database functions that the app calls, as the person who's signed in, and the da
 decides what they may see and change. `lib/team-terms.ts` and `lib/salon-data.ts` have
 the choices and words that are also in the app, so change both.
 
-Apply BlendIQ's four `20261229` migrations before deploying this. Without them the team
-page still opens, and the rest says that it's unavailable. The order is in BlendIQ's
-`supabase/operations/organization-workspace-rollout.md`.
+Apply BlendIQ's five `20261229` migrations before deploying this. The order is in BlendIQ's
+`supabase/operations/organization-workspace-rollout.md` and `team-pricing-rollout.md`.
 
 ## Client emails from BlendIQ
 

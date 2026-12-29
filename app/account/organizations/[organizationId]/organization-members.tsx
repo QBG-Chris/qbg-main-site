@@ -11,10 +11,10 @@ import { assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, rol
 import {
   isPaying, offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
 } from "@/lib/organizations";
-import { formatCents, PLANS } from "@/lib/plan";
+import { countPeople, formatCents, teamCents } from "@/lib/plan";
 import { ROSTER_PATH } from "@/lib/salon/access";
 import {
-  leavingNote, memberCents, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
+  hasSeat, leavingNote, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
 } from "@/lib/team-terms";
 import { cn } from "@/lib/utils";
 import { changeTerms, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
@@ -39,7 +39,7 @@ const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(([first]) =
 
 /** The roles that someone may give out. A stylist who rents a booth is one by employment, not by role. */
 const termRoles = (mine: string) => TERM_ROLES.filter((role) => assignableRoles(mine).includes(role));
-const costOf = (plan: TeamPlan | null) => ({ monthlyCents: plan?.monthly_cents, isPaying: isPaying(plan) });
+const costOf = (plan: TeamPlan | null) => ({ people: plan?.seats, every: plan?.every ?? "month", isPaying: isPaying(plan) } as const);
 
 /** Someone from before there were terms starts from what they are now. */
 const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => termsOf({ role, ...stored }) ?? {
@@ -56,9 +56,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
   const { member_id: id, name, email, role } = member;
   const isViewer = member.user_id === viewer.userId;
   const membership = membershipLabel(member, isViewer);
-  const seat = memberCents(member, isPaying(plan));
-  // An owner has Pro, so handing the salon to someone it pays Plus for costs more.
-  const proCosts = member.billing === "organization" && member.membership === "plus" ? PLANS.pro.month.cents - PLANS.plus.month.cents : 0;
+  const seat = hasSeat(member, isPaying(plan));
   return (
     <li className={rowClass}>
       <div className={rowHeader}>
@@ -93,10 +91,10 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
           <Panel group={id} label={<>Role and plan<span className="sr-only"> for {name}</span></>}>
             <ActionForm action={changeTerms.bind(null, organizationId, id)} submitLabel="Save">
               <TermsFields
-                roles={termRoles(viewer.role)} initial={startingTerms(member)} cost={costOf(plan)} seatCents={seat}
+                roles={termRoles(viewer.role)} initial={startingTerms(member)} cost={costOf(plan)}
                 current={{
                   sharesBook: member.shares_book ?? false, keepsClients: member.keeps_clients ?? false,
-                  billing: member.billing ?? null, membership: member.membership ?? null,
+                  billing: member.billing ?? null, hasSeat: seat,
                 }}
               />
             </ActionForm>
@@ -105,7 +103,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
             <Panel group={id} label={<>Hand over<span className="sr-only"> to {name}</span></>}>
               <p className="text-sm text-muted-foreground">
                 {name} becomes the owner and you become a manager. Only they can hand it back.
-                {proCosts > 0 && ` The salon will pay for Pro for them instead of Plus${plan?.monthly_cents === undefined ? "" : `: ${formatCents(plan.monthly_cents + proCosts)} a month instead of ${formatCents(plan.monthly_cents)}`}.`}
+                {member.has_membership === false && " They need to have Pro first."}
                 {qbg && " You’ll lose access to locations, contracts and booth rent on this site."}
               </p>
               <ActionForm action={handOver.bind(null, organizationId, id)} submitLabel="Hand over ownership" variant="destructive" />
@@ -115,7 +113,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
             <p className="text-sm text-muted-foreground">
               {name} loses access to this organization right away. {leavingNote(member)}
               {qbg && " Their salon portal login and booth rent there don’t change."}
-              {seat > 0 && ` The plan the salon pays for ends${plan?.monthly_cents === undefined ? "" : `: ${formatCents(plan.monthly_cents - seat)} a month instead of ${formatCents(plan.monthly_cents)}`}.`}
+              {seat && ` The Pro the salon pays for ends${plan?.seats ? `: ${formatCents(teamCents(plan.seats - 1, plan.every ?? "month"))} a ${plan.every ?? "month"} instead of ${formatCents(teamCents(plan.seats, plan.every ?? "month"))}` : ""}.`}
               {member.billing === "individual" && " They keep the plan they pay for themselves."}
             </p>
             <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />
@@ -186,18 +184,18 @@ const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: 
 
 /** What the salon pays for its people in a line or two. Billing has the rest. */
 function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
-  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, monthly_cents: cents, invited_cents: invited } = plan;
-  const seats = (plan.plus_seats ?? 0) + (plan.pro_seats ?? 0);
-  const people = seats === 1 ? "1 person’s plan" : `${seats} people’s plans`;
+  const {
+    salon_pays: pays, ends_at: endsAt, needs_payment: owes, seats = 0, every = "month", discount_percent: percent, cents = 0, invited_cents: invited,
+  } = plan;
   return (
     <div id="plans" className={cn(
       "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl border p-4 text-sm",
       owes ? "border-destructive/35 bg-destructive/10" : "border-border bg-card",
     )}>
       <p role={owes ? "alert" : undefined} className="min-w-0">
-        {owes ? "The salon’s last payment didn’t go through, so the plans it pays for are off right now."
-          : seats === 0 ? "The salon isn’t paying for anyone’s BlendIQ plan."
-          : `${pays ? "The salon pays" : "Once its billing is on, the salon pays"} for ${people}: ${formatCents(cents ?? 0)} a month.`}
+        {owes ? "The salon’s last payment didn’t go through, so the Pro it pays for is off right now."
+          : seats === 0 ? "The salon isn’t paying for anyone’s Pro."
+          : `${pays ? "The salon pays" : "Once its billing is on, the salon pays"} for ${countPeople(seats)}: ${formatCents(cents)} a ${every}, with ${percent}% off.`}
         {!owes && pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
         {!!invited && ` Open invitations would add ${formatCents(invited)}.`}
       </p>

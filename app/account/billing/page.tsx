@@ -12,14 +12,14 @@ export const metadata: Metadata = { title: "BlendIQ plan" };
 const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
 
 /** Who pays when it isn't them. */
-function SalonPays({ paidBy: { name, endsAt, plan = "pro" } }: { paidBy: PaidBy }) {
+function SalonPays({ paidBy: { name, endsAt } }: { paidBy: PaidBy }) {
   return (
     <section className="rounded-xl border border-primary/25 bg-primary/5 p-4 sm:p-5">
-      <h2 className="font-semibold wrap-anywhere">{name} pays for your BlendIQ {PLANS[plan].name}</h2>
+      <h2 className="font-semibold wrap-anywhere">{name} pays for your BlendIQ Pro</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {endsAt
           ? `It stops paying on ${day.format(new Date(endsAt))}. Choose a plan of your own to keep what isn’t on Free.`
-          : `There’s nothing for you to pay. It lasts while you’re on the team and the salon keeps paying.${plan === "plus" ? " You can still choose Pro and pay for it yourself." : ""}`}
+          : "There’s nothing for you to pay. It lasts while you’re on the team and the salon keeps paying."}
       </p>
     </section>
   );
@@ -62,7 +62,7 @@ export default async function BillingPage() {
       {paidBy ? <SalonPays paidBy={paidBy} />
         : given ? <Given given={given} />
         : <p className="text-muted-foreground">You’re on BlendIQ Free.</p>}
-      {!salonCovers(paidBy, "pro") && !givenCovers(given, "pro") && <Button asChild><Link href="/blend-iq/compare-plans">Compare plans</Link></Button>}
+      {!salonCovers(paidBy) && !givenCovers(given, "pro") && <Button asChild><Link href="/blend-iq/compare-plans">Compare plans</Link></Button>}
     </div>
   );
 }

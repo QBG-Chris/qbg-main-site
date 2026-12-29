@@ -1,42 +1,48 @@
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
-import { Field, selectClass } from "@/components/business-dashboard/record-fields";
 import { Panel } from "@/components/team-workspace/workspace-ui";
 import { canChangePerson } from "@/lib/organization-roles";
-import type { OrganizationMember } from "@/lib/organizations";
-import { formatCents, monthlyPrice, PAID_PLANS, PLANS } from "@/lib/plan";
-import { memberCents, membershipLabel, placeLabel, termsOf } from "@/lib/team-terms";
+import type { OrganizationMember, TeamPlan } from "@/lib/organizations";
+import { countPeople, formatCents, PLANS, priceOf, teamCents } from "@/lib/plan";
+import { hasSeat, membershipLabel, placeLabel, termsOf } from "@/lib/team-terms";
 import { changeOwnerBilling, changeSeat } from "../../actions";
 
-/** Everyone's plan and who pays for it, with the controls to change both. */
-export function Memberships({ members, viewer, organizationId, paying }: {
+/** Who pays for each person's Pro, with the control to change it, and what that comes to. */
+export function Memberships({ members, viewer, organizationId, plan, paying }: {
   members: OrganizationMember[];
   viewer: { userId: string; role: string };
   organizationId: string;
+  plan: TeamPlan | null;
   /** Whether the salon's billing is on. */
   paying: boolean;
 }) {
+  const { seats = 0, every = "month", discount_percent: percent = 0, cents = 0, invited_cents: invited = 0 } = plan ?? {};
+  const price = `${priceOf({ plan: "pro", every })} a ${every}`;
+  const fullCents = (PLANS.pro[every].cents ?? 0) * seats;
+  // For one more person, which also changes the discount.
+  const mine = formatCents(teamCents(seats + 1, every) - teamCents(seats, every));
   return (
-    <DashboardSection id="memberships" title="Memberships" description="Each person’s plan, and who pays for it.">
+    <DashboardSection id="memberships" title="Memberships" description="Everyone on the team needs BlendIQ Pro. Choose who pays for it.">
       <ul className="divide-y divide-border">
         {members.map((member) => {
           const terms = termsOf(member);
-          const cents = memberCents(member, paying);
+          const seat = hasSeat(member, paying);
           const isViewer = member.user_id === viewer.userId;
+          const canChange = !isViewer && terms?.employment_type === "booth_renter" && canChangePerson(viewer.role, member.role);
           return (
-            <li key={member.member_id} className="space-y-1 py-4 first:pt-0 last:pb-0">
+            <li key={member.member_id} className="space-y-1 py-4 first:pt-0">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5 wrap-anywhere">
                   <h3 className="font-semibold">{member.name}{isViewer && <span className="font-normal text-muted-foreground"> (you)</span>}</h3>
                   <p className="text-sm text-muted-foreground">
                     {[
                       placeLabel(member),
-                      membershipLabel(member, isViewer) ?? (cents > 0 ? "Pro, paid by the salon" : "Has a plan of their own"),
+                      membershipLabel(member, isViewer) ?? (seat ? "Pro, paid by the salon" : "Has a plan of their own"),
                       member.has_membership === false && "Not started",
                     ].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                <p className="text-sm font-semibold tabular-nums">{cents > 0 ? `${formatCents(cents)} a month` : "–"}</p>
+                <p className="text-sm font-semibold tabular-nums">{seat ? price : "–"}</p>
               </div>
               {member.role === "owner" && isViewer && member.billing && (
                 <Panel group="memberships" label="Change who pays for your Pro">
@@ -44,32 +50,23 @@ export function Memberships({ members, viewer, organizationId, paying }: {
                     <input type="hidden" name="billing" value={member.billing === "organization" ? "individual" : "organization"} />
                     <p className="text-sm text-muted-foreground">
                       {member.billing === "organization"
-                        ? "You need a Pro plan of your own first. The salon keeps its team pages only while its owner has Pro."
-                        : `This adds ${monthlyPrice("pro")} a month to the salon’s bill. Your own plan stops renewing once the salon pays.`}
+                        ? "You need a Pro plan of your own first. The team’s pages only open for people who have Pro."
+                        : `This adds ${mine} a ${every} to the salon’s bill, and counts toward its team discount. Your own plan stops renewing once the salon pays.`}
                     </p>
                   </ActionForm>
                 </Panel>
               )}
-              {!isViewer && terms && canChangePerson(viewer.role, member.role) && (
-                <Panel group="memberships" label={<>Change plan<span className="sr-only"> for {member.name}</span></>}>
-                  <ActionForm action={changeSeat.bind(null, organizationId, member.member_id)} submitLabel="Save">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Membership">
-                        <select name="membership" defaultValue={terms.membership} className={selectClass} required>
-                          {PAID_PLANS.map((plan) => <option key={plan} value={plan}>{PLANS[plan].name}, {monthlyPrice(plan)} a month</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Paid by">
-                        <select name="billing" defaultValue={terms.billing} className={selectClass} disabled={terms.employment_type === "commission"} required>
-                          <option value="organization">The organization</option>
-                          <option value="individual">{member.name}</option>
-                        </select>
-                      </Field>
-                    </div>
+              {canChange && (
+                <Panel group="memberships" label={<>Change who pays<span className="sr-only"> for {member.name}</span></>}>
+                  <ActionForm
+                    key={terms.billing} action={changeSeat.bind(null, organizationId, member.member_id)} variant="outline"
+                    submitLabel={terms.billing === "organization" ? `Ask ${member.name} to pay` : "Have the salon pay"}
+                  >
+                    <input type="hidden" name="billing" value={terms.billing === "organization" ? "individual" : "organization"} />
                     <p className="text-sm text-muted-foreground">
-                      {terms.employment_type === "commission"
-                        ? "The organization always pays for people on commission."
-                        : "If they’d pay for more than now, they have to accept it first."}
+                      {terms.billing === "organization"
+                        ? "They have to accept it first. Until then, the salon keeps paying."
+                        : `This adds ${mine} a ${every} to the salon’s bill. A plan they pay for themselves stops renewing once the salon pays.`}
                     </p>
                   </ActionForm>
                 </Panel>
@@ -78,6 +75,22 @@ export function Memberships({ members, viewer, organizationId, paying }: {
           );
         })}
       </ul>
+      {seats > 0 && (
+        <dl className="space-y-1.5 border-t border-border pt-4 text-sm tabular-nums">
+          <div className="flex justify-between gap-4">
+            <dt>Team discount, {percent}% for {countPeople(seats)}</dt>
+            <dd>−{formatCents(fullCents - cents)}</dd>
+          </div>
+          <div className="flex justify-between gap-4 font-semibold">
+            <dt>{paying ? "The salon pays" : "The salon pays, once billing is on"}</dt>
+            <dd>{formatCents(cents)} a {every}</dd>
+          </div>
+        </dl>
+      )}
+      {invited > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">Open invitations would add {formatCents(invited)} a {every}.</p>
+      )}
+      <p className="mt-3 text-sm text-muted-foreground">The salon always pays for people on commission.</p>
     </DashboardSection>
   );
 }

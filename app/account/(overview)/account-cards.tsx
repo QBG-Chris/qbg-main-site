@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { getBillingAccount } from "@/lib/billing";
 import { managesPeople, roleLabel } from "@/lib/organization-roles";
 import { organizationPath, type MyInvitation, type OrganizationMembership } from "@/lib/organizations";
-import { describeGiven, PLANS } from "@/lib/plan";
+import { describeGiven } from "@/lib/plan";
 import { PORTAL_PATH, type SalonAccount } from "@/lib/salon/access";
 import { sectionPath } from "@/lib/salon-sections";
 import { formatRole } from "@/lib/utils";
@@ -34,7 +34,7 @@ function RowLink({ href, title, detail, badge }: { href: string; title: string; 
 function planSummary(billing: Billing | undefined) {
   if (billing === undefined) return <Skeleton className="w-64" />;
   if (!billing) return "Temporarily unavailable. Please try again later.";
-  if (billing.paidBy) return `${billing.paidBy.name} pays for your BlendIQ ${PLANS[billing.paidBy.plan ?? "pro"].name}.`;
+  if (billing.paidBy) return `${billing.paidBy.name} pays for your BlendIQ Pro.`;
   if (billing.given) return describeGiven(billing.given);
   return billing.customerId ? "Change your plan or card, and see your invoices." : "You’re on BlendIQ Free.";
 }

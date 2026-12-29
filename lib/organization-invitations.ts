@@ -3,7 +3,6 @@ import type { User } from "@supabase/supabase-js";
 import { emailHtml, safeName, sendEmail } from "@/lib/mail";
 import { roleLabel } from "@/lib/organization-roles";
 import type { OrganizationInvitation } from "@/lib/organizations";
-import { PLANS } from "@/lib/plan";
 import { EMPLOYMENT, termsOf } from "@/lib/team-terms";
 import { SITE_URL } from "@/lib/seo";
 import { salonService } from "@/lib/salon/access";
@@ -16,7 +15,7 @@ export type InvitationEmailResult = "sent" | "recipient" | "sender" | "failed";
  * page, where they have to sign in with the invited address, so it isn't a credential.
  */
 export async function emailInvitation(
-  { invitation_id: id, email, ...offer }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role" | "employment_type" | "membership" | "billing">,
+  { invitation_id: id, email, ...offer }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role" | "employment_type" | "billing">,
   { organizationName, sender, isMember }: {
     organizationName: string;
     sender: User;
@@ -41,7 +40,7 @@ export async function emailInvitation(
     const role = roleLabel(terms?.role ?? offer.role);
     // Nobody should have to sign in to learn that they'd be paying.
     const place = terms
-      ? ` It’s for ${EMPLOYMENT[terms.employment_type].label.toLowerCase()} work, with BlendIQ ${PLANS[terms.membership].name} paid by ${terms.billing === "organization" ? "the salon" : "you"}.`
+      ? ` It’s for ${EMPLOYMENT[terms.employment_type].label.toLowerCase()} work, with BlendIQ Pro paid by ${terms.billing === "organization" ? "the salon" : "you"}.`
       : "";
     const body = isMember
       ? `${sender.email} offered you the ${role} role at “${name}” on BlendIQ.${place} Sign in to see what it shares before you accept. Until then, your role stays the same.`

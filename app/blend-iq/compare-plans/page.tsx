@@ -2,8 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
 import ApplyButton from "@/components/blendiq/apply-button";
+import { BillingSwitch, PlanPeriod, PlanPrice } from "@/components/blendiq/billing-switch";
 import LevelBands from "@/components/blendiq/level-bands";
-import { checkoutPath, monthlyPrice, offersYearly, PAID_PLANS, PLANS, priceOf } from "@/lib/plan";
+import { checkoutPath, PAID_PLANS, PLANS, TEAM_DISCOUNT } from "@/lib/plan";
 import { COMPARISON, isSame, type ComparisonRow, type PlanValue } from "@/lib/plan-comparison";
 import { createPageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
@@ -17,20 +18,15 @@ export const metadata = createPageMetadata({
 });
 
 const columns = [
-  { name: "Free", price: "$0", per: "forever", yearly: null },
-  ...PAID_PLANS.map((plan) => ({
-    name: PLANS[plan].name,
-    price: monthlyPrice(plan),
-    per: "a month",
-    yearly: offersYearly() ? `or ${priceOf({ plan, every: "year" })} a year` : null,
-  })),
+  { name: "Free", price: "$0", per: "forever" },
+  ...PAID_PLANS.map((plan) => ({ name: PLANS[plan].name, price: <PlanPrice plan={plan} />, per: <PlanPeriod plan={plan} /> })),
 ];
 
 const changes = [
   ["Moving up", "Pro starts as soon as you switch. You see what you’ll pay today before you agree to it."],
   ["Moving down or canceling", "You keep the plan you have until the end of the time you’ve paid for."],
   ["What you’ve saved", "Your clients, photos, documents, receipts and stock all stay, and you can still open them. You just can’t add more than your new plan has room for."],
-  ["Paying for a team", `The owner needs Pro. For everyone else, choose Plus at ${monthlyPrice("plus")} or Pro at ${monthlyPrice("pro")} a month, and whether the salon or the person pays. The salon always pays for people on commission.`],
+  ["Paying for a team", `Everyone on a team needs Pro. The salon pays for people on commission, and for booth renters the owner chooses who pays. The salon saves ${TEAM_DISCOUNT.each}% for each person it pays for, up to ${TEAM_DISCOUNT.most}% off its whole bill, monthly or yearly.`],
 ];
 
 /**
@@ -82,7 +78,7 @@ function Row({ row }: { row: ComparisonRow }) {
 
 export default function ComparePlansPage() {
   return (
-    <main className="group/plans">
+    <main className="group/plans group/prices">
       <section className="qbg-container pt-10 pb-10 sm:pt-14 lg:pb-12">
         <Link href="/blend-iq" className="qbg-rise inline-flex items-center gap-3 rounded-xl">
           <Image src={blendiqIcon} alt="" className="size-11" loading="eager" />
@@ -94,16 +90,19 @@ export default function ComparePlansPage() {
             Free runs your book. Plus adds storage, a waitlist, your stock, and room for receipts and documents. Pro adds your team, and
             automated text notifications / reminders.
           </p>
-          <label className="flex cursor-pointer items-center gap-3 font-semibold">
-            {/* The rows look at this themselves, so it works before any JavaScript has loaded. */}
-            <input
-              id="only-differences"
-              type="checkbox"
-              role="switch"
-              className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-input transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-5"
-            />
-            Only show what’s different
-          </label>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+            <BillingSwitch />
+            <label className="flex cursor-pointer items-center gap-3 font-semibold">
+              {/* The rows look at this themselves, so it works before any JavaScript has loaded. */}
+              <input
+                id="only-differences"
+                type="checkbox"
+                role="switch"
+                className="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-input transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-5"
+              />
+              Only show what’s different
+            </label>
+          </div>
         </div>
       </section>
 
@@ -120,7 +119,7 @@ export default function ComparePlansPage() {
                     <span className="text-xl font-extrabold tracking-tight">What you get</span>
                     <span className="mt-0.5 text-sm text-white/75">US dollars, for each stylist</span>
                   </th>
-                  {columns.map(({ name, price, per, yearly }, index) => (
+                  {columns.map(({ name, price, per }, index) => (
                     <th
                       key={name}
                       role="columnheader"
@@ -130,7 +129,6 @@ export default function ComparePlansPage() {
                       <span className="block text-sm font-bold md:text-base">{name}</span>
                       <span className="block text-xl font-extrabold tracking-[-0.03em] tabular-nums md:text-3xl">{price}</span>
                       <span className={cn("block text-xs md:text-sm", index < 2 && "text-white/75")}>{per}</span>
-                      {yearly && <span className={cn("block text-xs md:text-sm", index < 2 && "text-white/75")}>{yearly}</span>}
                     </th>
                   ))}
                 </tr>

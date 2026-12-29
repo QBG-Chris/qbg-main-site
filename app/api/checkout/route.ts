@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
-import { describeGiven, givenCovers, isBillingPeriod, isPaidPlan, PLANS, salonCovers } from "@/lib/plan";
+import { describeGiven, givenCovers, isBillingPeriod, isPaidPlan, salonCovers } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { getBillingAccount } from "@/lib/billing";
 import { SITE_URL } from "@/lib/seo";
@@ -35,9 +35,9 @@ export async function POST(req: Request) {
         { status: 409 },
       );
     }
-    if (salonCovers(account.paidBy, plan)) {
+    if (salonCovers(account.paidBy)) {
       return NextResponse.json(
-        { error: `${account.paidBy!.name} already pays for your BlendIQ ${PLANS[account.paidBy!.plan ?? "pro"].name}.` },
+        { error: `${account.paidBy!.name} already pays for your BlendIQ Pro.` },
         { status: 409 },
       );
     }

@@ -3,14 +3,14 @@
 import { useId, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { roleLabel } from "@/lib/organization-roles";
-import { formatCents, monthlyPrice, PAID_PLANS, PLANS } from "@/lib/plan";
+import { formatCents, monthlyPrice, teamCents, teamDiscount, type BillingPeriod } from "@/lib/plan";
 import {
-  BILLING_CHOICES, BILLING_LABELS, EMPLOYMENT, EMPLOYMENT_TYPES, sharesBook, TERM_ROLE_SUMMARIES, termsCents, withRules,
+  BILLING_CHOICES, BILLING_LABELS, EMPLOYMENT, EMPLOYMENT_TYPES, sharesBook, TERM_ROLE_SUMMARIES, withRules,
   type TeamTerms, type TermRole,
 } from "@/lib/team-terms";
 
-/** What the salon pays now, for the cost of a change. `monthlyCents` is missing when it couldn't be loaded. */
-export type SalonCost = { monthlyCents?: number; isPaying: boolean };
+/** How many people the salon pays for now, for the cost of a change. `people` is missing when it couldn't be loaded. */
+export type SalonCost = { people?: number; every: BillingPeriod; isPaying: boolean };
 
 function Choices<T extends string>({ name, legend, options, value, label, detail, onChange, locked = false }: {
   name: string;
@@ -50,27 +50,28 @@ function Choices<T extends string>({ name, legend, options, value, label, detail
 }
 
 /**
- * The four things the salon chooses for someone, and what they do to its monthly cost before anything
- * is sent. `seatCents` is what it pays for this person now.
+ * The three things the salon chooses for someone, and what they do to its bill before anything is sent.
+ * Everyone on a team has Pro, so that isn't one of them.
  */
-export function TermsFields({ roles, initial, cost, seatCents = 0, current }: {
+export function TermsFields({ roles, initial, cost, current }: {
   roles: readonly TermRole[];
   initial: TeamTerms;
   cost: SalonCost;
-  seatCents?: number;
-  /** Set for someone who's already on the team. */
-  current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; membership: string | null };
+  /** Set for someone who's already on the team. `hasSeat` is whether the salon pays for them now. */
+  current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; hasSeat: boolean };
 }) {
   const [terms, setTerms] = useState(() => withRules(initial));
   const choose = (change: Partial<TeamTerms>) => setTerms((now) => withRules({ ...now, ...change }));
   const locked = terms.employment_type === "commission";
   const pays = terms.billing === "organization";
-  const change = termsCents(terms) - seatCents;
-  const { monthlyCents: before, isPaying } = cost;
+  const { people, every, isPaying } = cost;
+  const added = Number(pays) - Number(current?.hasSeat ?? false);
+  const [before, after] = people === undefined ? [] : [teamCents(people, every), teamCents(people + added, every)];
+  const [discount, newDiscount] = [teamDiscount(people ?? 0), teamDiscount((people ?? 0) + added)];
   // The database decides. This only says what to expect.
   const asks = current && (
     (sharesBook(terms) && (!current.sharesBook || !current.keepsClients)) ||
-    (!pays && (current.billing !== "individual" || (terms.membership === "pro" && current.membership !== "pro")))
+    (!pays && current.billing !== "individual")
   );
   return (
     <div className="space-y-5">
@@ -84,14 +85,7 @@ export function TermsFields({ roles, initial, cost, seatCents = 0, current }: {
         detail={TERM_ROLE_SUMMARIES[terms.role]} onChange={(role) => choose({ role })}
       />
       <Choices
-        name="membership" legend="Membership" options={PAID_PLANS} value={terms.membership} label={(plan) => PLANS[plan].name}
-        detail={`${monthlyPrice(terms.membership)} a month. ${terms.membership === "pro"
-          ? "Everything in Plus, with automatic texts and no limit on photos."
-          : "Waitlist, Backbar Butler, documents and receipts."}`}
-        onChange={(membership) => choose({ membership })}
-      />
-      <Choices
-        name="billing" legend="Billing responsibility" options={BILLING_CHOICES} value={terms.billing} locked={locked}
+        name="billing" legend="Who pays for their BlendIQ Pro" options={BILLING_CHOICES} value={terms.billing} locked={locked}
         label={(choice) => BILLING_LABELS[choice]}
         detail={locked ? "The organization always pays for people on commission."
           : pays ? "The salon pays while they’re on the team."
@@ -99,20 +93,33 @@ export function TermsFields({ roles, initial, cost, seatCents = 0, current }: {
         onChange={(billing) => choose({ billing })}
       />
       <div role="status" className="space-y-1 rounded-lg border border-primary/25 bg-primary/5 p-3.5 text-sm">
-        <p className="font-semibold">Monthly cost</p>
-        <p className="tabular-nums">
-          {change === 0
-            ? `Nothing changes for the salon${before === undefined ? "." : `: ${formatCents(before)} a month.`}`
-            : `${before === undefined ? "" : `${formatCents(before)} → ${formatCents(before + change)} `}(${change < 0 ? "−" : "+"}${formatCents(Math.abs(change))} a month)`}
-        </p>
+        <p className="font-semibold">{every === "year" ? "Yearly" : "Monthly"} cost</p>
+        {added === 0 || before === undefined || after === undefined ? (
+          <p className="tabular-nums">
+            {added === 0
+              ? `Nothing changes for the salon${before === undefined ? "." : `: ${formatCents(before)} a ${every}.`}`
+              : "Couldn’t load what the salon pays now. Billing has the total."}
+          </p>
+        ) : (
+          <>
+            <p className="tabular-nums">
+              {formatCents(before)} → {formatCents(after)} ({after < before ? "−" : "+"}{formatCents(Math.abs(after - before))} a {every})
+            </p>
+            <p className="text-muted-foreground">
+              {newDiscount === discount
+                ? `The team discount stays at ${discount}%, off the salon’s whole bill.`
+                : `The team discount goes from ${discount}% to ${newDiscount}%, off the salon’s whole bill.`}
+            </p>
+          </>
+        )}
         {!pays && (
           <p className="text-muted-foreground">
-            They pay {monthlyPrice(terms.membership)} a month themselves, unless they already have {PLANS[terms.membership].name}.
+            They pay {monthlyPrice("pro")} a month themselves, unless they already have Pro. The team’s pages open for them once it has started.
           </p>
         )}
-        {change > 0 && !isPaying && (
+        {added > 0 && !isPaying && (
           <p className="text-muted-foreground">
-            The salon’s billing isn’t on yet. Nothing is charged, and their plan doesn’t start, until you turn it on under Billing.
+            The salon’s billing isn’t on yet. Nothing is charged, and their Pro doesn’t start, until you turn it on under Billing.
           </p>
         )}
       </div>
@@ -120,7 +127,7 @@ export function TermsFields({ roles, initial, cost, seatCents = 0, current }: {
         <p className="text-sm text-muted-foreground">
           {sharesBook(terms)
             ? "This shares their calendar and makes clients they see here the salon’s, so they’ll be asked to accept it first."
-            : "They’d pay for their own plan, so they’ll be asked to accept it first."}
+            : "They’d pay for their own Pro, so they’ll be asked to accept it first."}
         </p>
       )}
     </div>

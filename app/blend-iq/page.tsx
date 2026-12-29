@@ -2,12 +2,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check, Plus } from "lucide-react";
 import ApplyButton from "@/components/blendiq/apply-button";
+import { BillingSwitch, PlanPeriod, PlanPrice } from "@/components/blendiq/billing-switch";
 import DemoShowcase from "@/components/blendiq/demo-showcase";
 import { ClientVaultPreview, DashboardPreview } from "@/components/blendiq/hero-screens";
 import LevelBands from "@/components/blendiq/level-bands";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FREE_FEATURES, monthlyPrice, offersYearly, PLANS, priceOf, yearlySaving, type PaidPlan } from "@/lib/plan";
+import { FREE_FEATURES, monthlyPrice, PLANS, TEAM_DISCOUNT } from "@/lib/plan";
 import { createPageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
@@ -28,16 +29,9 @@ const questions = [
   ["Do my clients need an account to book?", "No. They open your link, choose a service and time, and send a request."],
   ["What does Free include?", "Your clients, appointments, online booking, finances and forms, with room for 100 client photos. It’s free for as long as you like."],
   ["Do texts cost extra?", "No. With Pro, BlendIQ sends unlimited appointment texts and reminders. On Free and Plus, you email clients from BlendIQ or text them from your own phone."],
-  ["Who pays when a salon uses BlendIQ together?", "The owner needs Pro. For everyone else, the owner chooses Plus or Pro, and whether the salon or the person pays. The salon always pays for people on commission."],
+  ["Who pays when a salon uses BlendIQ together?", `Everyone on a team needs Pro. The salon pays for people on commission, and for booth renters the owner chooses who pays. The salon saves ${TEAM_DISCOUNT.each}% for each person it pays for, up to ${TEAM_DISCOUNT.most}% off its whole bill.`],
   ["Can I take my data with me if I leave?", "Yes. Export your clients, appointments, backbar, bookings and finances as spreadsheets from Settings."],
 ];
-
-/** Follows "a month" once plans can be paid for by the year. */
-function orYearly(plan: PaidPlan) {
-  if (!offersYearly()) return "";
-  const saving = yearlySaving(plan);
-  return `, or ${priceOf({ plan, every: "year" })} a year${saving ? ` (save ${saving})` : ""}`;
-}
 
 function FeatureList({ features, className }: { features: readonly string[]; className?: string }) {
   return (
@@ -124,10 +118,15 @@ export default function BlendIqPage() {
         </div>
       </section>
 
-      <section id="pricing" aria-labelledby="pricing-title" className={cn(sectionClass, "scroll-mt-18 border-t border-border")}>
+      <section id="pricing" aria-labelledby="pricing-title" className={cn(sectionClass, "group/prices scroll-mt-18 border-t border-border")}>
         <div className="qbg-container">
           <h2 data-reveal id="pricing-title" className="blendiq-heading">Start free, and grow into the rest</h2>
-          <p data-reveal className={cn(leadClass, "mt-5 max-w-xl")}>Prices are in US dollars, for each stylist.</p>
+          <div data-reveal className="mt-5 flex flex-wrap items-center justify-between gap-x-12 gap-y-5">
+            <p className={cn(leadClass, "max-w-xl")}>
+              Prices are in US dollars, for each stylist. Salons save {TEAM_DISCOUNT.each}% for each person they pay for, up to {TEAM_DISCOUNT.most}%.
+            </p>
+            <BillingSwitch />
+          </div>
           <div className="mt-10 grid grid-cols-1 gap-5 lg:mt-12 lg:grid-cols-3">
             <div data-snow="card" data-reveal className="rounded-3xl border border-border bg-card p-7 text-card-foreground sm:p-10">
               <h3 className="text-xl font-bold">Free</h3>
@@ -137,15 +136,15 @@ export default function BlendIqPage() {
             </div>
             <div data-snow="card" data-reveal className="rounded-3xl border border-border bg-card p-7 text-card-foreground [--reveal-delay:100ms] sm:p-10">
               <h3 className="text-xl font-bold">BlendIQ {PLANS.plus.name}</h3>
-              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums">{monthlyPrice("plus")}</p>
-              <p className="mt-2 text-lg text-muted-foreground">a month{orYearly("plus")}</p>
+              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="plus" /></p>
+              <p className="mt-2 text-lg text-muted-foreground"><PlanPeriod plan="plus" /></p>
               <FeatureList features={PLANS.plus.features} className="mt-7" />
             </div>
             {/* The dark theme's colors in every theme. */}
             <div data-snow="card" data-reveal className="dark rounded-3xl bg-[#1e131c] p-7 text-white ring-1 ring-white/10 [--reveal-delay:200ms] sm:p-10">
               <h3 className="text-xl font-bold">BlendIQ {PLANS.pro.name}</h3>
-              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums">{monthlyPrice("pro")}</p>
-              <p className="mt-2 text-lg text-white/75">a month{orYearly("pro")}</p>
+              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="pro" /></p>
+              <p className="mt-2 text-lg text-white/75"><PlanPeriod plan="pro" /></p>
               <FeatureList features={PLANS.pro.features} className="mt-7" />
             </div>
           </div>

@@ -19,7 +19,7 @@ export function Unavailable({ refusal, organizationId }: { refusal?: string; org
   return (
     <div role="alert" className="mt-7 space-y-3 rounded-xl border border-border bg-muted/40 p-5 text-sm">
       <p className="font-medium">
-        {needsPro ? "The salon’s owner needs BlendIQ Pro to open this." : refusal ?? "This is temporarily unavailable. Refresh to try again."}
+        {needsPro ? "You need BlendIQ Pro to open this." : refusal ?? "This is temporarily unavailable. Refresh to try again."}
       </p>
       {needsPro && (
         <Link href={organizationId ? `/account/organizations/${organizationId}/billing` : "/blend-iq/go-pro?plan=pro"} className="font-medium text-primary hover:underline">
