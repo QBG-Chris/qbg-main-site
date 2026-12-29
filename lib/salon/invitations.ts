@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { emailHtml, sendEmail } from "@/lib/mail";
+import { emailHtml } from "@/lib/email-design";
+import { sendEmail } from "@/lib/mail";
 import { SITE_URL } from "@/lib/seo";
 import { PORTAL_PATH, salonService } from "@/lib/salon/access";
 
@@ -20,7 +21,10 @@ async function sendInvitation(email: string, token: string, existing: boolean) {
     to: email,
     subject: "Your Quantum Beauty Group salon invitation",
     text: `Welcome to Quantum Beauty Group!\n\n${instruction}\n${url.href}\n\n${expiry}`,
-    html: emailHtml({ heading: "Welcome to the salon", body: instruction, button: "Open salon portal", href: url.href, note: expiry }),
+    html: emailHtml({
+      from: "Quantum Beauty Group", art: "salon_portal", preview: "Open your salon portal.",
+      heading: "Welcome to the salon", body: instruction, button: "Open salon portal", href: url.href, note: expiry,
+    }),
   });
 }
 

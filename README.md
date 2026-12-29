@@ -250,6 +250,14 @@ When a stylist shares their book with someone, the app asks
 `app/api/share-email/route.ts` to email the invitation. It counts toward the same limits
 as team invitations, and needs BlendIQ's `20261228210000_book_sharing.sql`.
 
+### Email design
+
+`lib/email-design.ts` has the design of every email this site sends. It's the same as the
+sign-in emails', which Supabase sends from BlendIQ's `supabase/templates`, so change them
+together. The header pictures are in `public/email`. Mail apps load them from
+quantumbeautygroup.com, so an email sent from a preview deployment shows only colored stripes
+until its pictures are live.
+
 ### Business section
 
 The pages under `/account/dashboard` are open only to the Quantum Beauty Group

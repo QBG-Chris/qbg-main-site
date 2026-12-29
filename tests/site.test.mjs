@@ -21,6 +21,7 @@ function importTS(file, dependencies = {}) {
   return exports;
 }
 const { parseContact, limits, spamTrap } = importTS("lib/contact.ts");
+const emailDesign = importTS("lib/email-design.ts", { "server-only": {} });
 const contact = { name: "Sam", email: "sam@example.org", subject: "Booking", message: "Line 1\nLine 2" };
 const site = "https://site.example";
 const post = (body, headers = {}) =>
@@ -119,6 +120,7 @@ test("contact endpoint validates the request and keeps the recipient server-cont
   const sendMail = mock.fn(async () => ({}));
   const { POST } = importTS("app/api/contact/route.ts", {
     "@/lib/contact": { parseContact, spamTrap },
+    "@/lib/email-design": emailDesign,
     nodemailer: { createTransport: () => ({ sendMail }) },
   });
   assert.equal((await POST(post(contact, { "content-type": "text/plain" }))).status, 415);
@@ -135,6 +137,7 @@ test("contact endpoint validates the request and keeps the recipient server-cont
   assert.equal(mail.to, process.env.CONTACT_TO_EMAIL);
   assert.equal(mail.replyTo, contact.email);
   assert.ok(mail.text.endsWith(contact.message));
+  assert.match(mail.html, />Line 1<br>Line 2<\/td>/);
 });
 
 const account = {
@@ -652,6 +655,7 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
   };
   const loaded = importTS("lib/salon-plans.ts", {
     "server-only": {}, "@/lib/plan": plans, "@/lib/plan-prices": planPrices, "@/lib/plan-schedule": planSchedule, "@/lib/seo": { SITE_URL: site },
+    "@/lib/email-design": emailDesign,
     "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
     "@/lib/salon/access": { salonService: () => service },
     stripe: class { constructor() { return stripe; } },
@@ -1245,9 +1249,44 @@ test("salon invitations omit the password and immediate sign-in validates the ad
   assert.equal(invitePending.mock.callCount(), 1);
 });
 
+// What a designed email links to, and the facts in its panel.
+const linksIn = (html) => [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(([, href]) => href);
+const factsIn = (html) => Object.fromEntries(
+  [...html.matchAll(/<td class="t muted line" width="88"[^>]*>([^<]*)<\/td>\s*<td class="t ink line"[^>]*>([^<]*)<\/td>/g)].map(([, label, value]) => [label, value]),
+);
+
+test("every email has its pictures, closes its tags and shows text as it was given", () => {
+  const pictures = fs.readdirSync(new URL("../public/email", import.meta.url), { recursive: true });
+  const names = pictures.flatMap((file) => file.match(/^([a-z_]+)-light\.jpg$/)?.[1] ?? []);
+  assert.equal(names.length, 8);
+  const email = (more) => emailDesign.emailHtml({ preview: "Soon", heading: "Hello", body: "One\nTwo", note: "Bye", ...more });
+  for (const html of [
+    ...names.map((art) => email({ art, button: "Open", href: site + "/a?b=1&c=2", rows: [["When", "Now"]] })),
+    email(), email({ from: "Quantum Beauty Group" }), email({ from: { stylist: "Jane" } }),
+  ]) {
+    for (const [, file] of html.matchAll(/https:\/\/quantumbeautygroup\.com\/email\/([^"]+)"/g)) assert.ok(pictures.includes(file), file);
+    const open = [];
+    for (const [, close, tag] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b[^>]*>/g)) {
+      if (["meta", "img", "source", "br"].includes(tag)) continue;
+      if (close) assert.equal(open.pop(), tag);
+      else open.push(tag);
+    }
+    assert.deepEqual(open, []);
+    assert.doesNotMatch(html, /undefined|\[object/);
+    // Gmail cuts off longer ones.
+    assert.ok(html.length < 100_000);
+  }
+  // The stripes behind a picture fill the header in both themes.
+  for (const art of names) assert.equal(email({ art }).match(/ 100%\)/g).length, 2);
+  const hostile = email({ from: { stylist: "<i>J" }, heading: "<b>", body: "<script>", note: "\"'&", rows: [["<u>", "<s>"]], button: "<em>", href: '"><i>' });
+  assert.doesNotMatch(hostile, /<(b|i|u|s|em|script)>/);
+});
+
 // Run lib/mail.ts against a fake mail server.
 const mailer = (sendMail) =>
-  importTS("lib/mail.ts", { "server-only": {}, nodemailer: { createTransport: () => ({ sendMail }) } });
+  importTS("lib/mail.ts", {
+    "server-only": {}, "@/lib/seo": { SITE_NAME: "Quantum Beauty Group" }, nodemailer: { createTransport: () => ({ sendMail }) },
+  });
 
 test("setup links survive delivery errors, rotate, expire and allow only one password write", async () => {
   const org = "qbg";
@@ -1271,6 +1310,7 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
   const mail = [];
   const invitations = importTS("lib/salon/invitations.ts", {
     "server-only": {}, "@/lib/salon/access": access, "@/lib/seo": { SITE_URL: site },
+    "@/lib/email-design": emailDesign,
     "@/lib/mail": mailer(async (message) => {
       mail.push(message);
       if (mail.length === 1) throw new Error("Delivery failed");
@@ -1291,7 +1331,8 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
   assert.ok((await send()).success);
   assert.notEqual(row.setup_hash, firstHash);
   assert.equal(row.delivery, "sent");
-  assert.match(mail[1].html, /QUANTUM BEAUTY GROUP/);
+  assert.match(mail[1].html, />Quantum Beauty Group<\/td>/);
+  assert.equal(mail[1].from.name, "Quantum Beauty Group");
   const form = new FormData();
   form.set("password", "example-password");
   form.set("confirm", "example-password");
@@ -2331,6 +2372,7 @@ function invitationEmails({ claim = "send", deliver = async ({ to }) => ({ accep
   });
   const { emailInvitation } = importTS("lib/organization-invitations.ts", {
     "server-only": {},
+    "@/lib/email-design": emailDesign,
     "@/lib/mail": mailer(async (message) => {
       mail.push(message);
       return deliver(message);
@@ -2355,19 +2397,25 @@ test("invitation emails name their sender and only link to the account page", as
   const [{ to, subject, text, html }] = mail;
   assert.deepEqual(to, { name: "", address: "sam@example.org" });
   assert.doesNotMatch(subject, /Lee|sam/);
+  assert.match(text, /Your role would be Stylist/);
+  assert.deepEqual(factsIn(html), { "Your role": "Stylist" });
+  assert.deepEqual(text.match(/https?:\S+/g), [site + "/account"]);
+  assert.deepEqual(linksIn(html), [site + "/account"]);
   for (const part of [text, html]) {
-    assert.match(part, /lee@example\.org invited you to join “Lee’s Salon”.*Your role would be Stylist/s);
-    assert.deepEqual([...new Set(part.match(/https?:[^\s"<]+/g))], [site + "/account"]);
+    assert.match(part, /lee@example\.org invited you to join “Lee’s Salon”/);
     // The link works for nobody else, so it must not carry anything that signs someone in.
     assert.doesNotMatch(part, /invitation-1/);
   }
   assert.equal(await send({ isMember: true }), "sent");
   assert.match(mail[1].text, /offered you the Stylist role.*Until then, your role stays the same/);
+  assert.deepEqual(factsIn(mail[1].html), { "New role": "Stylist" });
   // Nobody should have to sign in to learn that they'd be paying.
   await send({ terms: { ...renting, role: "booth_renter" } });
   assert.match(mail[2].text, /Your role would be Stylist\. It’s for booth renter work, with BlendIQ Pro paid by you\./);
+  assert.deepEqual(factsIn(mail[2].html), { "Your role": "Stylist", Work: "Booth renter", "BlendIQ Pro": "Paid by you" });
   await send({ terms: commission });
   assert.match(mail[3].text, /for commission work, with BlendIQ Pro paid by the salon\./);
+  assert.deepEqual(factsIn(mail[3].html), { "Your role": "Stylist", Work: "Commission", "BlendIQ Pro": "Paid by the salon" });
 });
 
 test("an organization's name can't add links, markup or a message to the email", async () => {
@@ -2498,6 +2546,7 @@ function clientEmails({ user = {}, visit = {}, contact, profile, claim = "send",
     "@/lib/salon/access": {
       salonService: () => ({ rpc: async (name, args) => (claims.push([name, args]), { data: claim, error: null }) }),
     },
+    "@/lib/email-design": emailDesign,
     "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
   });
   const { POST } = importTS("app/api/client-email/route.ts", { "@/lib/client-emails": emails });
@@ -2518,7 +2567,9 @@ test("BlendIQ can have a client emailed about their appointment", async () => {
   assert.deepEqual(message.from, { name: "Jane’s Chair via BlendIQ", address: "site@example.org" });
   assert.equal(message.replyTo.address, "jane@example.org");
   assert.match(message.text, /^Hi Maya, Jane’s Chair confirmed your appointment on Tuesday, January 6 at 10:00 AM\. Service: Balayage\./);
-  assert.match(message.html, />Jane’s Chair<\/strong>/);
+  assert.match(message.html, />Jane’s Chair<\/td>/);
+  assert.match(message.html, /Hi Maya, Jane’s Chair confirmed your appointment\./);
+  assert.deepEqual(factsIn(message.html), { When: "Tuesday, January 6 at 10:00 AM", Service: "Balayage" });
   assert.doesNotMatch(message.html, /<a |undefined/);
   // Only ever their own appointments, never as the server.
   for (const [, authorization] of requests) assert.equal(authorization, "Bearer example-token");
@@ -2614,6 +2665,7 @@ test("BlendIQ can have an invitation to a book emailed", async () => {
       "@/lib/salon/access": {
         salonService: () => ({ rpc: async (...args) => (claims.push(args), { data: claim, error: null }) }),
       },
+      "@/lib/email-design": emailDesign,
       "@/lib/mail": mailer(async (message) => (mail.push(message), { accepted: [message.to.address] })),
     });
     const { POST } = importTS("app/api/share-email/route.ts", { "@/lib/share-emails": emails });

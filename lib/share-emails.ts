@@ -1,6 +1,7 @@
 import "server-only";
 import type { User } from "@supabase/supabase-js";
-import { emailHtml, safeName, sendEmail } from "@/lib/mail";
+import { emailHtml } from "@/lib/email-design";
+import { safeName, sendEmail } from "@/lib/mail";
 import type { InvitationEmailResult } from "@/lib/organization-invitations";
 import { SITE_URL } from "@/lib/seo";
 import { salonService } from "@/lib/salon/access";
@@ -31,7 +32,7 @@ export async function emailBookShare(
       to: email,
       subject: `${stylist} shared a book with you on BlendIQ`,
       text: `${body}\n${href}\n\n${note}`,
-      html: emailHtml({ heading, body, button: "Get BlendIQ", href, note }),
+      html: emailHtml({ art: "book_share", preview: "Answer the invitation in the BlendIQ app.", heading, body, button: "Get BlendIQ", href, note }),
     });
     return "sent";
   } catch (error) {
