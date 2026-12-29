@@ -1,6 +1,7 @@
 import "server-only";
 import type { User } from "@supabase/supabase-js";
-import { emailHtml, safeName, sendEmail } from "@/lib/mail";
+import { emailHtml } from "@/lib/email-design";
+import { safeName, sendEmail } from "@/lib/mail";
 import { roleLabel } from "@/lib/organization-roles";
 import type { OrganizationInvitation } from "@/lib/organizations";
 import { EMPLOYMENT, termsOf } from "@/lib/team-terms";
@@ -45,13 +46,25 @@ export async function emailInvitation(
     const body = isMember
       ? `${sender.email} offered you the ${role} role at “${name}” on BlendIQ.${place} Sign in to see what it shares before you accept. Until then, your role stays the same.`
       : `${sender.email} invited you to join “${name}” on BlendIQ. Your role would be ${role}.${place} Sign in or create an account with this email address to see what it means before you accept.`;
+    const intro = isMember
+      ? `${sender.email} offered you another role at “${name}” on BlendIQ. Sign in to see what it shares before you accept. Until then, your role stays the same.`
+      : `${sender.email} invited you to join “${name}” on BlendIQ. Sign in or create an account with this email address to see what it means before you accept.`;
+    const rows: [string, string][] = [[isMember ? "New role" : "Your role", role]];
+    if (terms) {
+      rows.push(["Work", EMPLOYMENT[terms.employment_type].label]);
+      rows.push(["BlendIQ Pro", terms.billing === "organization" ? "Paid by the salon" : "Paid by you"]);
+    }
     const href = `${SITE_URL}/account`;
     const note = "The invitation is open for 14 days. You can also answer it in the BlendIQ app. If you don’t know this person, you can ignore this email.";
     await sendEmail({
       to: email,
       subject: isMember ? "Your new role on BlendIQ" : "Your BlendIQ team invitation",
       text: `${body}\n${href}\n\n${note}`,
-      html: emailHtml({ heading, body, button: "See the invitation", href, note }),
+      html: emailHtml({
+        art: isMember ? "team_role" : "team_invite",
+        preview: isMember ? "See what the role shares before you accept." : "See what joining means before you accept.",
+        heading, body: intro, rows, button: "See the invitation", href, note,
+      }),
     });
     return "sent";
   } catch (error) {

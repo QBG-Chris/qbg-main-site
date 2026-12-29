@@ -1,49 +1,77 @@
 import "server-only";
 import type { User } from "@supabase/supabase-js";
-import { emailHtml, isEmailAddress, safeName, sendEmail } from "@/lib/mail";
+import { emailHtml } from "@/lib/email-design";
+import { isEmailAddress, safeName, sendEmail } from "@/lib/mail";
 import { salonService } from "@/lib/salon/access";
 
-/** What a client can hear about, named like `AppointmentSmsType` in the BlendIQ app. */
+/**
+ * What a client can hear about, named like `AppointmentSmsType` in the BlendIQ app. `says` is the
+ * plain text. The designed email has `news`, with the time beside `label`.
+ */
 const UPDATES = {
   bookingConfirmed: {
     statuses: ["confirmed", "scheduled"],
     subject: "Your appointment is confirmed",
+    art: "visit_booked",
+    label: "When",
+    news: (stylist: string) => `${stylist} confirmed your appointment.`,
     says: (stylist: string, when: string) => `${stylist} confirmed your appointment on ${when}.`,
   },
   bookingRescheduled: {
     statuses: ["confirmed", "scheduled"],
     subject: "Your appointment has a new time",
+    art: "visit_moved",
+    label: "New time",
+    news: (stylist: string) => `${stylist} accepted your booking request with a different time.`,
     says: (stylist: string, when: string) =>
       `${stylist} accepted your booking request with a different time. Your appointment is on ${when}.`,
   },
   bookingDenied: {
     statuses: ["denied"],
     subject: "About your booking request",
+    art: "visit_canceled",
+    label: "Requested",
+    news: (stylist: string) => `${stylist} can’t take your booking request.`,
     says: (stylist: string, when: string) => `${stylist} can’t take your booking request for ${when}.`,
   },
   booked: {
     statuses: ["scheduled", "confirmed"],
     subject: "Your appointment is booked",
+    art: "visit_booked",
+    label: "When",
+    news: (stylist: string) => `${stylist} booked an appointment for you.`,
     says: (stylist: string, when: string) => `${stylist} booked an appointment for you on ${when}.`,
   },
   seriesBooked: {
     statuses: ["scheduled", "confirmed"],
     subject: "Your appointments are booked",
+    art: "visit_booked",
+    label: "Starting",
+    news: (stylist: string) => `${stylist} booked recurring appointments for you.`,
     says: (stylist: string, when: string) => `${stylist} booked recurring appointments for you, starting ${when}.`,
   },
   rescheduled: {
     statuses: ["scheduled", "confirmed"],
     subject: "Your appointment has a new time",
+    art: "visit_moved",
+    label: "New time",
+    news: (stylist: string) => `${stylist} moved your appointment.`,
     says: (stylist: string, when: string) => `${stylist} moved your appointment to ${when}.`,
   },
   cancelled: {
     statuses: ["cancelled"],
     subject: "Your appointment is canceled",
+    art: "visit_canceled",
+    label: "When",
+    news: (stylist: string) => `${stylist} canceled your appointment.`,
     says: (stylist: string, when: string) => `${stylist} canceled your appointment on ${when}.`,
   },
   seriesCancelled: {
     statuses: ["cancelled"],
     subject: "Your appointments are canceled",
+    art: "visit_canceled",
+    label: "Starting",
+    news: (stylist: string) => `${stylist} canceled your recurring appointments, from this one onward.`,
     says: (stylist: string, when: string) => `${stylist} canceled your recurring appointments from ${when} onward.`,
   },
 } as const;
@@ -113,20 +141,25 @@ export async function emailClient(
     const client = safeName(visit.client_name ?? "").split(" ")[0];
     const services = safeName(visit.services ?? "");
     const replyTo = isEmailAddress(email) ? email : undefined;
-    const { subject, says } = UPDATES[update];
+    const { subject, art, label, news, says } = UPDATES[update];
+    const hello = `Hi ${client || "there"},`;
     const body = [
-      `Hi ${client || "there"},`,
+      hello,
       says(stylist, when(visit)),
       services && `Service: ${services}.`,
     ].filter(Boolean).join(" ");
     const note = replyTo
-      ? `Reply to this email to reach ${stylist}. It was sent through BlendIQ, which they use to run their book.`
-      : `Please contact ${stylist} directly with any questions, because replies to this email aren’t read. It was sent through BlendIQ, which they use to run their book.`;
+      ? `Reply to this email to reach ${stylist}.`
+      : `Please contact ${stylist} directly with any questions, because replies to this email aren’t read.`;
     await sendEmail({
       to: visit.client_email,
       subject,
-      text: `${body}\n\n${note}`,
-      html: emailHtml({ brand: stylist, heading: subject, body, note }),
+      text: `${body}\n\n${note} It was sent through BlendIQ, which they use to run their book.`,
+      html: emailHtml({
+        from: { stylist }, art, preview: `${label}: ${when(visit)}`, heading: subject, body: `${hello} ${news(stylist)}`,
+        rows: [[label, when(visit)], ...(services ? [["Service", services] as const] : [])],
+        note,
+      }),
       fromName: `${stylist} via BlendIQ`,
       replyTo,
     });

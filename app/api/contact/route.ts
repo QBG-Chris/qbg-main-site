@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { parseContact, spamTrap } from "@/lib/contact";
+import { emailHtml } from "@/lib/email-design";
 
 const undelivered = "We couldn’t send your message. Please try again or email support@quantumbeautygroup.com.";
 
@@ -49,6 +50,12 @@ export async function POST(req: Request) {
       to: CONTACT_TO_EMAIL,
       subject: `Contact Form: ${fields.subject}`,
       text: `Name: ${fields.name}\nEmail: ${fields.email}\n\n${fields.message}`,
+      // No picture, so the message comes first. The heading is ours, because a stranger wrote the rest.
+      html: emailHtml({
+        from: "Quantum Beauty Group", preview: fields.message.slice(0, 120), heading: "New message from the website", body: fields.message,
+        rows: [["Name", fields.name], ["Email", fields.email], ["Subject", fields.subject]],
+        note: "Sent with the contact form on quantumbeautygroup.com. Reply to this email to answer them.",
+      }),
       replyTo: fields.email,
     });
     return Response.json({ ok: true });

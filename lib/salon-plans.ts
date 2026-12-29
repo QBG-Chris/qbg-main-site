@@ -1,6 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
-import { emailHtml, safeName, sendEmail } from "@/lib/mail";
+import { emailHtml } from "@/lib/email-design";
+import { safeName, sendEmail } from "@/lib/mail";
 import { planForLookupKey, PLANS, teamDiscount, type BillingPeriod } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { moveAtPeriodEnd } from "@/lib/plan-schedule";
@@ -106,14 +107,23 @@ async function endOwnPlan(stripe: Stripe, own: SalonPlanState["own_plans"][numbe
   const until = item?.current_period_end
     ? new Date(item.current_period_end * 1000).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "America/Chicago" })
     : "the end of the period you’ve paid for";
-  const body = `${salon} now pays for your BlendIQ Pro. Your own BlendIQ ${plan ? PLANS[plan].name : "plan"} won’t renew, so you won’t be charged for it again. It ends on ${until}.`;
+  const ownPlan = `BlendIQ ${plan ? PLANS[plan].name : "plan"}`;
+  const news = `${salon} now pays for your BlendIQ Pro. Your own ${ownPlan} won’t renew, so you won’t be charged for it again.`;
+  const body = `${news} It ends on ${until}.`;
   const note = "If you leave the team, or the salon stops paying, you can choose a plan of your own again.";
   try {
     await sendEmail({
       to: own.email,
       subject: `${salon} now pays for your BlendIQ`,
       text: `${body}\n${SITE_URL}/account/billing\n\n${note}`,
-      html: emailHtml({ heading: "Your salon pays for BlendIQ now", body, button: "See your billing", href: `${SITE_URL}/account/billing`, note }),
+      html: emailHtml({
+        art: "salon_plan",
+        preview: "You won’t be charged for your own plan again.",
+        heading: "Your salon pays for BlendIQ now",
+        body: news,
+        rows: [["Now", `BlendIQ Pro, paid by ${salon}`], ["Your own", `${ownPlan}, until ${until}`]],
+        button: "See your billing", href: `${SITE_URL}/account/billing`, note,
+      }),
     });
   } catch (error) {
     // Their billing page says the same.
