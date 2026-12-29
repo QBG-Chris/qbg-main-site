@@ -83,7 +83,7 @@ export default function Home() {
             className="space-y-5 text-lg leading-8 text-muted-foreground [--reveal-delay:120ms]"
           >
             <p>
-              Quantum Beauty Group is a team of licensed instructors who believe education should evolve as
+              Quantum Beauty Group is a team of licensed instructors who believe education should be accessible, affordable, and evolve as
               quickly as the beauty industry does.
             </p>
             <p>
