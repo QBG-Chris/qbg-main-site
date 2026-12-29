@@ -46,7 +46,27 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
         detail: "Clients request a time from your link, without an account. You approve each one.",
         values: everyPlan,
       },
-      { name: "Your own booking page", detail: "Your photo, bio, services, hours, color and social links.", values: everyPlan },
+      {
+        name: "Your own booking page",
+        detail: "Your logo, photo, bio, services, hours, color, wording and social links.",
+        values: everyPlan,
+      },
+      {
+        name: "Service menu",
+        detail: "Photos, your own order, “Most loved” tags and “from” prices on your booking page.",
+        values: everyPlan,
+      },
+      {
+        name: "Booking page looks",
+        detail: "Complete styles, with their own fonts, shapes and background. Each comes in light and dark.",
+        values: ["2", "All 6", "All 6"],
+      },
+      {
+        name: "Portfolio",
+        detail: "Before and after photos on your booking page. Clients can book the look they like.",
+        values: ["6 photos", "30 photos", "30 photos"],
+      },
+      { name: "Booking page without our name", detail: "Turn off “Powered by BlendIQ” at the bottom.", values: onlyPro },
       { name: "Waitlist", detail: "Clients can join from your booking page when a day is full.", values: fromPlus },
       {
         name: "Book sharing",

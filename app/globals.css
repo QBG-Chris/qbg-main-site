@@ -188,6 +188,21 @@
     animation: blendiq-grow 0.8s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
+  /* One digit of an amount. All ten are in a column, which rolls to the one at --at. */
+  .blendiq-digit {
+    display: block;
+    height: 1lh;
+    overflow: clip;
+
+    &::before {
+      content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+      display: block;
+      white-space: pre;
+      translate: 0 calc(var(--at) * -1lh);
+      transition: translate 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+  }
+
   /* A range input drawn as one bar of color. Set --bar to its gradient and --thumb to the chosen color. */
   .blendiq-color-bar {
     appearance: none;
@@ -334,6 +349,7 @@ html[data-morph] [data-snow-banks] { opacity: 0; transition: none; }
   --app-warning: #a34a07;
   --app-warning-soft: #fff4d6;
   --app-income: #0f766e;
+  --app-expense: #be185d;
   color: var(--app-foreground);
   background-color: var(--app-background);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -355,6 +371,7 @@ html[data-morph] [data-snow-banks] { opacity: 0; transition: none; }
   --app-warning: #fcd34d;
   --app-warning-soft: #451a03;
   --app-income: #5eead4;
+  --app-expense: #fda4af;
 }
 
 /* Scroll reveal: elements marked data-reveal fade up as they enter the viewport.

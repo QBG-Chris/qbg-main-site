@@ -172,7 +172,8 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
               tabIndex={-1}
               data-snow="card"
               {...card(id).piece}
-              className={cn("morph-piece overflow-hidden rounded-3xl border border-border px-5 py-8 outline-none sm:px-8 lg:p-10", tone)}
+              // Clipping, unlike hiding, lets part of a panel stick while the rest scrolls.
+              className={cn("morph-piece overflow-clip rounded-3xl border border-border px-5 py-8 outline-none sm:px-8 lg:p-10", tone)}
             >
               {panel}
             </div>

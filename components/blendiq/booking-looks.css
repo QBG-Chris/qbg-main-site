@@ -1,0 +1,143 @@
+/*
+ * The booking site's looks, for its demo. The booking site has the originals, in src/app/looks.css:
+ * keep the colors and shapes the same. --site-accent is the color the visitor chose.
+ */
+.look-site {
+  background: var(--site-background);
+  color: var(--site-foreground);
+  font-family: var(--site-font, Arial, Helvetica, sans-serif);
+  transition: background-color 0.3s, color 0.3s;
+}
+.look-heading { font-weight: 600; letter-spacing: -0.025em; }
+.look-intro { container-type: inline-size; }
+/* As large as the look wants, unless the longest word wouldn't fit on a line. */
+.look-name {
+  font-size: min(var(--name-size, 2.75rem), 100cqi / (var(--longest-word) * var(--letter-width, 0.62)));
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.look-header { border-bottom: 1px solid var(--site-border); background: var(--site-card); }
+.look-badge { border: 1px solid transparent; border-radius: 1rem; background: var(--site-secondary); }
+.look-photo { border-radius: 999px; background: var(--site-accent); color: var(--site-on-accent); }
+.look-card { border-radius: 1.35rem; background: var(--site-card); box-shadow: 0 0 0 1px var(--site-border); }
+.look-button { border-radius: 0.75rem; background: var(--site-accent); color: var(--site-on-accent); font-weight: 600; }
+.look-option { border-radius: 0.75rem; background: var(--site-card); box-shadow: 0 0 0 1px var(--site-border); }
+.look-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--site-accent); }
+.look-thumb { border-radius: 0.5rem; }
+.look-option.look-time[aria-pressed="true"] { background: var(--site-accent); color: var(--site-on-accent); }
+.look-badge, .look-photo, .look-card, .look-button, .look-option {
+  transition: background-color 0.3s, color 0.3s, border-radius 0.3s, box-shadow 0.3s;
+}
+
+[data-look="classic"] {
+  --site-background: #f2f2f2; --site-foreground: #202020; --site-card: #fafafa;
+  --site-border: #dcdcdc; --site-muted: #686868;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 10%, var(--site-card));
+
+  &[data-site-theme="Dark"] {
+    --site-background: #111111; --site-foreground: #f1f1f1; --site-card: #1c1c1c;
+    --site-border: #353535; --site-muted: #a6a6a6;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 14%, var(--site-card));
+  }
+}
+
+[data-look="soft"] {
+  --site-font: var(--font-nunito), sans-serif;
+  --site-background: color-mix(in srgb, var(--site-accent) 8%, #fffcfc); --site-foreground: #2b2427; --site-card: #ffffff;
+  --site-border: color-mix(in srgb, var(--site-accent) 18%, #eee7e9); --site-muted: #65595e;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 14%, #ffffff);
+
+  &[data-site-theme="Dark"] {
+    --site-background: color-mix(in srgb, var(--site-accent) 9%, #131012); --site-foreground: #f8f1f3;
+    --site-card: color-mix(in srgb, var(--site-accent) 11%, #1d191b);
+    --site-border: color-mix(in srgb, var(--site-accent) 20%, #322a2d); --site-muted: #d0c5c9;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 14%, var(--site-card));
+  }
+  .look-heading { font-weight: 800; }
+  .look-card { border-radius: 2rem; box-shadow: 0 0 0 1px var(--site-border), 0 18px 40px -26px color-mix(in srgb, var(--site-accent) 55%, transparent); }
+  .look-button { border-radius: 999px; font-weight: 700; }
+  .look-option { border-radius: 1.1rem; }
+}
+
+[data-look="editorial"] {
+  --site-font: var(--font-jost), sans-serif;
+  --site-background: #ffffff; --site-foreground: #0b0b0b; --site-card: #ffffff;
+  --site-border: #cfcfcf; --site-muted: #5a5a5a;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 9%, #ffffff);
+
+  &[data-site-theme="Dark"] {
+    --site-background: #000000; --site-foreground: #ffffff; --site-card: #000000;
+    --site-border: #3a3a3a; --site-muted: #b0b0b0;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 14%, #000000);
+  }
+  .look-heading { font-family: var(--font-bodoni), serif; font-weight: 500; }
+  .look-name { --name-size: 4rem; --letter-width: 0.6; font-weight: 400; line-height: 0.95; letter-spacing: -0.045em; }
+  .look-photo, .look-button, .look-card, .look-option, .look-thumb { border-radius: 0; }
+  .look-card { box-shadow: 0 0 0 1px var(--site-foreground); }
+  .look-badge { padding-inline: 0; border-radius: 0; background: none; letter-spacing: 0.12em; text-transform: uppercase; }
+  .look-button { font-size: 0.8125rem; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; }
+}
+
+[data-look="luxe"] {
+  --site-font: var(--font-jost), sans-serif;
+  --site-background: #f1f0ee; --site-foreground: #1b1917; --site-card: #fbfaf9;
+  --site-border: color-mix(in srgb, var(--site-accent) 26%, #d8d4ce); --site-muted: #5f5a54;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 10%, #fbfaf9);
+
+  &[data-site-theme="Dark"] {
+    --site-background: #0c0b0a; --site-foreground: #f4efe8; --site-card: #141210;
+    --site-border: color-mix(in srgb, var(--site-accent) 32%, #25211d); --site-muted: #b3aa9f;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 14%, #141210);
+  }
+  .look-heading { font-family: var(--font-marcellus), serif; font-weight: 400; letter-spacing: 0.05em; text-transform: uppercase; }
+  .look-intro { text-align: center; }
+  .look-name { --letter-width: 0.84; }
+  .look-intro .look-photo { margin-inline: auto; }
+  .look-photo { box-shadow: 0 0 0 4px var(--site-background), 0 0 0 5px var(--site-accent); }
+  .look-badge { border-color: var(--site-border); border-radius: 2px; background: none; letter-spacing: 0.08em; }
+  .look-card { border-radius: 2px; outline: 1px solid var(--site-border); outline-offset: -7px; }
+  .look-button { border-radius: 2px; box-shadow: 0 0 0 2px var(--site-card), 0 0 0 3px var(--site-accent); font-weight: 500; letter-spacing: 0.08em; }
+  .look-option, .look-thumb { border-radius: 2px; }
+}
+
+[data-look="bold"] {
+  --site-font: var(--font-archivo), sans-serif;
+  --site-background: color-mix(in srgb, var(--site-accent) 20%, #ffffff); --site-foreground: #000000; --site-card: #ffffff;
+  --site-border: #000000; --site-muted: #464646;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 26%, #ffffff);
+
+  &[data-site-theme="Dark"] {
+    --site-background: #0a0a0a; --site-foreground: #ffffff; --site-card: #191919;
+    --site-border: #ffffff; --site-muted: #d2d2d2;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 26%, #191919);
+  }
+  .look-heading { font-stretch: 125%; font-weight: 900; letter-spacing: -0.045em; }
+  .look-name { --name-size: 3rem; --letter-width: 0.86; line-height: 0.95; }
+  .look-header { border-bottom-width: 2px; background: var(--site-accent); color: var(--site-on-accent); }
+  .look-photo { border-radius: 0.75rem; box-shadow: 0 0 0 2px var(--site-foreground), 5px 5px 0 2px var(--site-foreground); }
+  .look-badge { border: 2px solid var(--site-foreground); font-weight: 700; }
+  .look-card { border-radius: 0.9rem; box-shadow: 0 0 0 2px var(--site-foreground), 5px 5px 0 2px var(--site-foreground); }
+  .look-button { border: 2px solid var(--site-foreground); border-radius: 0.5rem; box-shadow: 3px 3px 0 var(--site-foreground); font-weight: 800; }
+  .look-option { border-radius: 0.5rem; box-shadow: 0 0 0 2px var(--site-foreground); }
+  .look-option[aria-pressed="true"]:not(.look-time) { background: var(--site-secondary); }
+  .look-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--site-foreground), 3px 3px 0 2px var(--site-accent); }
+}
+
+[data-look="natural"] {
+  --site-font: var(--font-nunito), sans-serif;
+  --site-background: #e9ece2; --site-foreground: #20271c; --site-card: #f8f9f4;
+  --site-border: #cdd4c0; --site-muted: #535c4c;
+  --site-secondary: color-mix(in srgb, var(--site-accent) 13%, #eef1e7);
+
+  &[data-site-theme="Dark"] {
+    --site-background: #11170f; --site-foreground: #eef2e8; --site-card: #1a2217;
+    --site-border: #33402d; --site-muted: #aeb8a5;
+    --site-secondary: color-mix(in srgb, var(--site-accent) 14%, #1a2217);
+  }
+  .look-heading { font-family: var(--font-fraunces), serif; font-variation-settings: "SOFT" 100; font-weight: 500; }
+  .look-intro .look-photo { height: 8.25rem; border-radius: 999px 999px 1rem 1rem; }
+  .look-card { border-radius: 1.75rem 0.4rem; }
+  .look-button { border-radius: 1.1rem 0.3rem; font-weight: 700; }
+  .look-option { border-radius: 1.1rem 0.3rem; }
+  .look-thumb { border-radius: 0.8rem 0.2rem; }
+}

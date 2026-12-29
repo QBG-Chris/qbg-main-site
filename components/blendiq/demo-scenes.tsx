@@ -1,14 +1,18 @@
-import type { ReactNode } from "react";
-import { BellRing, Check, ConciergeBell, Lock, MousePointer2, Scissors, User, Users } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { BellRing, Check, ConciergeBell, ListTodo, Lock, MousePointer2, PiggyBank, Scissors, User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { spectrum } from "./accent-color-bar";
 import { PhoneFrame } from "./app-ui";
+import BackbarShelf from "./backbar-shelf";
+import { colorVisits, openingStock, productOf, takeFormula } from "./backbar-stock";
 import { moments } from "./day-moments";
 import {
   AppointmentBookScreen, BackbarScreen, ClientVaultScreen, FinanceScreen, OnlineBookingScreen, WaitlistScreen,
 } from "./day-screens";
+import { dollars, incomeFrom, monthSoFar, setAside, visitsToday } from "./finance-month";
 import { hairLevels, mixLevels } from "./hair-levels";
 import { reminderDays } from "./reminder-timing";
+import RollingAmount from "./rolling-amount";
 
 /**
  * The picture on each demo card. It plays while the card is `live:` (see globals.css): under the
@@ -271,5 +275,75 @@ export function RemindersScene() {
         Reminder: You have an upcoming appointment with Maya on Tuesday, Jan. 12th at 10:00 AM
       </p>
     </div>
+  );
+}
+
+const sceneShelf = ["5n", "6n", "20vol"].map(productOf);
+const [dana] = colorVisits;
+const usedStock = takeFormula(openingStock, dana.formula);
+
+/** Dana checks out, her color comes off the shelf, and what's running low goes on the list. */
+export function BackbarScene() {
+  return (
+    <div className="absolute inset-0 translate-y-6 transition-[translate] duration-500 live:translate-y-0">
+      <p className={cn("absolute inset-x-0 top-3 z-1 mx-auto flex w-fit items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-lg shadow-black/15", popIn)}>
+        <Check className="size-4" />Dana checked out
+      </p>
+      <BackbarShelf products={sceneShelf} stock={openingStock} live={usedStock} className="absolute inset-x-6 top-7 grid-cols-3 sm:inset-x-8" />
+      <p className={cn("absolute inset-x-6 bottom-2 flex origin-bottom items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-2.5 text-[15px] font-semibold shadow-xl shadow-black/10 sm:inset-x-8 live:delay-[1500ms]", popIn)}>
+        <ListTodo className="size-5 shrink-0 text-primary" />
+        <span className="flex-1">5 neutral</span>
+        <span className="text-sm font-normal text-muted-foreground">On your list</span>
+      </p>
+    </div>
+  );
+}
+
+const lastVisits = visitsToday.slice(2);
+const homeAlready = visitsToday.slice(0, 2).map(({ client }) => client);
+const afternoon = monthSoFar(homeAlready, []);
+const evening = monthSoFar(visitsToday.map(({ client }) => client), []);
+const barHeight = (amount: number) => `${(amount / 560) * 100}%`;
+
+/** The last two clients check out. Today's bar grows and January's profit rolls up. */
+export function FinanceScene() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(60%_90%_at_100%_100%,#14b8a655,transparent)]" />
+      <div className="absolute top-6 left-6 sm:left-8">
+        <p className="text-sm font-semibold text-white/75">Net profit, January</p>
+        <RollingAmount amount={afternoon.profit} live={evening.profit} className="text-[2.75rem] leading-[1.15] font-extrabold tracking-[-0.04em] text-[#5eead4] @lg:text-6xl @lg:leading-[1.15]" />
+      </div>
+      <div className="absolute inset-x-6 bottom-0 grid h-22 grid-cols-12 items-end gap-1.5 sm:inset-x-8 @lg:h-38 @lg:gap-3">
+        {afternoon.days.map(({ day, income, expenses }) => (
+          <span key={day} className="flex h-full items-end gap-0.5 @lg:gap-1">
+            <span className="flex h-full flex-1 flex-col justify-end overflow-hidden rounded-t-[3px]">
+              {day === afternoon.days.length && [...lastVisits].reverse().map((visit, index) => (
+                <span
+                  key={visit.client}
+                  className={cn("h-0 bg-[#99f6e4] transition-[height] duration-300 live:h-(--grow) live:duration-700 live:ease-out", index ? "live:delay-300" : "live:delay-[1000ms]")}
+                  style={{ "--grow": barHeight(incomeFrom(visit)) } as CSSProperties}
+                />
+              ))}
+              <span className={cn("rounded-t-[3px] bg-[#5eead4]", day === afternoon.days.length && "live:rounded-none")} style={{ height: barHeight(income) }} />
+            </span>
+            <span className="flex-1 rounded-t-[3px] bg-[#fda4af]" style={{ height: barHeight(expenses) }} />
+          </span>
+        ))}
+      </div>
+      <div className="absolute top-27 right-16 space-y-2 text-sm font-semibold @lg:top-7 @lg:right-8">
+        {lastVisits.map((visit, index) => (
+          <p key={visit.client} className={cn("ml-auto flex w-fit origin-right items-center gap-2 rounded-full bg-white py-1.5 pr-3.5 pl-2 text-[#0c2724] shadow-lg shadow-black/25", popIn, index ? "live:delay-[850ms]" : "live:delay-150")}>
+            <span className="grid size-6 place-items-center rounded-full bg-[#0f766e] text-white"><Check className="size-3.5" /></span>
+            {visit.client.split(" ")[0]}
+            <span className="tabular-nums">+{dollars(incomeFrom(visit))}</span>
+          </p>
+        ))}
+        <p className={cn("ml-auto hidden w-fit origin-right items-center gap-2 rounded-full border border-white/25 bg-[#0c2724] px-3.5 py-1.5 @lg:flex", popIn, "live:delay-[1600ms]")}>
+          <PiggyBank className="size-4.5 text-[#5eead4]" />
+          Set aside for taxes <span className="tabular-nums">{dollars(setAside(evening.profit, 20))}</span>
+        </p>
+      </div>
+    </>
   );
 }

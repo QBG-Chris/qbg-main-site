@@ -1,12 +1,16 @@
 "use client";
 
 import type { ComponentType } from "react";
-import { BellRing, Blend, MessageCircleHeart, Palette, Sun, Users, type LucideIcon } from "lucide-react";
+import { BellRing, Blend, MessageCircleHeart, Package, Palette, Sun, Users, Wallet, type LucideIcon } from "lucide-react";
 import ExpandingCards, { SceneCard } from "@/components/motion/expanding-cards";
 import AppointmentTexts from "./appointment-texts";
+import BackbarDemo from "./backbar-demo";
 import BookingPageDemo from "./booking-page-demo";
 import DayDemo from "./day-demo";
-import { BookingScene, DayScene, LevelsScene, RemindersScene, TeamScene, TextsScene } from "./demo-scenes";
+import {
+  BackbarScene, BookingScene, DayScene, FinanceScene, LevelsScene, RemindersScene, TeamScene, TextsScene,
+} from "./demo-scenes";
+import FinanceDemo from "./finance-demo";
 import LevelCalculator from "./level-calculator";
 import ReminderTiming from "./reminder-timing";
 import TeamCalendarPreview from "./team-calendar-preview";
@@ -42,7 +46,7 @@ const demos: Demo[] = [
   },
   {
     id: "booking", tab: "Booking page", icon: Palette, isWide: true,
-    title: "Your booking page, in your colors", text: "One link for your bio. Slide the bar to make it yours.",
+    title: "Your booking page, in your style", text: "One link for your bio. Six looks, your color, your work.",
     tone: "bg-card text-card-foreground", Scene: BookingScene, Demo: BookingPageDemo,
   },
   { ...teamCard, tab: "Solo or salon", icon: Users, isWide: true, Scene: TeamScene, Demo: TeamCalendarPreview },
@@ -50,6 +54,17 @@ const demos: Demo[] = [
     id: "reminders", tab: "Reminders", icon: BellRing,
     title: "Reminders on autopilot", text: "You choose how many days ahead.",
     tone: "bg-[#f8e8d0] text-foreground dark:bg-[#2b231a]", Scene: RemindersScene, Demo: ReminderTiming,
+  },
+  {
+    id: "backbar", tab: "Backbar", icon: Package,
+    title: "A shelf that keeps count", text: "Always know what to buy next.",
+    tone: "bg-[#e2ece3] text-foreground dark:bg-[#1b2620]", Scene: BackbarScene, Demo: BackbarDemo,
+  },
+  {
+    // The dark theme's colors in every theme.
+    id: "finance", tab: "Finances", icon: Wallet, isWide: true,
+    title: "Know what you really made", text: "Income, expenses and taxes, added up as you work.",
+    tone: "dark bg-[#0c2724] text-white", Scene: FinanceScene, Demo: FinanceDemo,
   },
 ];
 

@@ -2489,3 +2489,42 @@ test("the level calculator demo mixes what BlendIQ mixes", () => {
   // Otherwise a dark low level counts for a fifth less.
   assert.deepEqual(mix(2, 5, 8, 60), [24, 36, 40, 60]);
 });
+
+const demoMoney = () => {
+  const levels = importTS("components/blendiq/hair-levels.ts");
+  const backbar = importTS("components/blendiq/backbar-stock.ts", { "./hair-levels": levels });
+  return { backbar, finance: importTS("components/blendiq/finance-month.ts", { "./backbar-stock": backbar }) };
+};
+
+test("the backbar demo counts stock the way BlendIQ does", () => {
+  const { colorVisits, costOf, openingStock, runningLow, takeFormula } = demoMoney().backbar;
+  const low = (stock) => runningLow(stock).map(({ name }) => name);
+  const [dana, amara] = colorVisits.map(({ formula }) => formula);
+  assert.deepEqual(low(openingStock), ["Copper"]);
+  // From inventoryQuantityAfterConsumption in the app's backbar_butler_services.dart.
+  const afterDana = takeFormula(openingStock, dana);
+  assert.deepEqual([afterDana["5n"], afterDana["6n"], afterDana["20vol"]], [2, 2.75, 1.12]);
+  assert.equal(takeFormula({ ...openingStock, "5n": 0.2 }, dana)["5n"], 0);
+  // At its low-stock number counts as low, and the lowest is first.
+  assert.deepEqual(low(afterDana), ["Copper", "5 neutral"]);
+  assert.deepEqual(low(takeFormula(afterDana, amara)), ["Copper", "9 gold", "20 vol developer", "5 neutral"]);
+  // From costOfMaterials in the app's product_cost.dart.
+  assert.deepEqual([costOf(dana), costOf(amara)], [10.34, 14.36]);
+});
+
+test("the finance demo adds up the way BlendIQ does", () => {
+  const { monthSoFar, newExpenses, serviceProfits, setAside, visitsToday } = demoMoney().finance;
+  const everyone = visitsToday.map(({ client }) => client);
+  // The day demo's Finance Tracker shows the same evening.
+  const { income, expenses, profit } = monthSoFar(everyone, []);
+  assert.deepEqual([income, expenses, profit, setAside(profit, 20)], [2696, 512, 2184, 436.8]);
+  assert.equal(monthSoFar(everyone, newExpenses.map(({ name }) => name)).expenses, 784);
+  assert.equal(setAside(-50, 20), 0);
+  // Services can't have earned more than the month did. The rest is tips and retail.
+  assert.equal(serviceProfits([]).reduce((total, { earned }) => total + earned, 0) + 406, monthSoFar([], []).income);
+  const order = (done) => serviceProfits(done).map(({ service }) => service);
+  assert.deepEqual(order(everyone.slice(0, 2)), ["Root touch-up", "Haircut", "Balayage + Gloss", "Blowout"]);
+  assert.deepEqual(order(everyone.slice(0, 3)), ["Balayage + Gloss", "Root touch-up", "Haircut", "Blowout"]);
+  const [balayage] = serviceProfits(everyone);
+  assert.equal(balayage.hourly.toFixed(2), "74.26");
+});

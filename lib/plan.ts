@@ -22,6 +22,8 @@ export const PLANS = {
       "Backbar Butler",
       "Document uploads",
       "Receipt storage",
+      "All six booking page looks",
+      "30 portfolio photos on your booking page",
     ],
   },
   pro: {
@@ -36,6 +38,7 @@ export const PLANS = {
       "Salon-paid memberships",
       "Unlimited appointment texts and reminders",
       "Automatic waitlist texts",
+      "Booking page without “Powered by BlendIQ”",
     ],
   },
 } as const;
@@ -45,7 +48,7 @@ export const FREE_FEATURES = [
   "Client Vault with unlimited clients",
   "Client history and saved formulas",
   "Appointment Book",
-  "Online Booking",
+  "Online Booking, with 6 portfolio photos",
   "Finance Tracker",
   "Docs and forms",
   "100 client photos",
