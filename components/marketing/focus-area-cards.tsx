@@ -58,10 +58,15 @@ export default function FocusAreaCards() {
   return (
     <ExpandingCards group="classes" label="Who classes are for" items={items} className="mt-10">
       {(card) => (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
           {areas.map(({ id, href, title, summary, tone }, index) => (
             <div key={id} data-reveal style={{ "--reveal-delay": `${index * 90}ms` } as React.CSSProperties}>
-              <SceneCard card={card(id)} href={href} title={title} text={summary} tone={tone}><FocusAreaArt id={id} /></SceneCard>
+              <SceneCard
+                card={card(id)} href={href} title={title} text={summary} tone={tone}
+                small="phone" className="max-sm:aspect-square max-sm:h-auto"
+              >
+                <FocusAreaArt id={id} />
+              </SceneCard>
             </div>
           ))}
         </div>

@@ -6,6 +6,13 @@
 @custom-variant christmas (&:is(.christmas *));
 /* Inside a card that's under the pointer, focused or, without a pointer, mid-screen. */
 @custom-variant live (&:is(.live-card:hover *, .live-card:has(:focus-visible) *, .live-card[data-live] *));
+/* Inside a card that's small everywhere, or only on a phone. */
+@custom-variant small {
+  &:is([data-small="always"] *) { @slot; }
+  @media (width < 40rem) {
+    &:is([data-small="phone"] *) { @slot; }
+  }
+}
 
 @theme inline {
   --color-background: var(--background);

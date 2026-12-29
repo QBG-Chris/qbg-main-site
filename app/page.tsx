@@ -2,8 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import FocusAreaCards from "@/components/marketing/focus-area-cards";
-import BlendIqCard from "@/components/home/blendiq-card";
 import BookAClassSelector from "@/components/home/BookAClass";
+import DemoGrid from "@/components/home/demo-grid";
 import VideoBanner from "@/components/home/VideoHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -151,7 +151,7 @@ export default function Home() {
               </Button>
             </div>
           </div>
-          <div data-reveal className="max-lg:mt-6 [--reveal-delay:150ms]"><BlendIqCard /></div>
+          <div className="max-lg:mt-6"><DemoGrid /></div>
         </div>
       </section>
 

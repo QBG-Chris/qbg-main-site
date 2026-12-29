@@ -188,13 +188,17 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
  * A card with a small picture that plays while the card is `live:` (see globals.css): under the
  * pointer, focused, or in the middle of a phone's screen. The whole card is its link or button.
  */
-export function SceneCard({ card, title, text, tone, href, className, children }: {
+export function SceneCard({ card, title, text, tone, href, small, hasSnow = true, className, children }: {
   card?: ExpandingCard;
   title: string;
   text: string;
   tone: string;
   /** Its own page, if it has one. With `card` it opens here instead, and the link is for new tabs and search engines. */
   href?: string;
+  /** Shows only the picture and a small title. Set the height with `className`. */
+  small?: "always" | "phone";
+  /** Off when what's around it gathers the snow instead (see christmas-snow.ts). */
+  hasSnow?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -202,7 +206,8 @@ export function SceneCard({ card, title, text, tone, href, className, children }
   return (
     <article
       id={card?.id}
-      data-snow="card"
+      data-snow={hasSnow ? "card" : undefined}
+      data-small={small}
       {...card?.piece}
       className={cn(
         "live-card morph-piece relative flex h-100 scroll-mt-24 flex-col overflow-hidden rounded-3xl border border-border",
@@ -212,16 +217,16 @@ export function SceneCard({ card, title, text, tone, href, className, children }
       <div aria-hidden="true" inert className="@container pointer-events-none relative min-h-0 flex-1 overflow-hidden select-none">
         {children}
       </div>
-      <div className={cn("flex items-end justify-between gap-4 border-t border-current/10 px-6 pt-4.5 pb-5.5 sm:px-8", tone)}>
+      <div className={cn("flex items-end justify-between gap-4 border-t border-current/10 px-6 pt-4.5 pb-5.5 sm:px-8 small:min-h-13.5 small:items-center small:px-3.5 small:py-2", tone)}>
         <div>
-          <h3 className="text-lg leading-snug font-extrabold tracking-tight sm:text-xl">
+          <h3 className="text-lg leading-snug font-extrabold tracking-tight sm:text-xl small:text-[0.8125rem] small:leading-tight sm:small:text-[0.9375rem] small:text-balance">
             {href
               ? <Link href={href} {...card?.trigger} className={action}>{title}</Link>
               : <button type="button" {...card?.trigger} className={action}>{title}</button>}
           </h3>
-          <p className="mt-1 leading-6 opacity-75">{text}</p>
+          <p className="mt-1 leading-6 opacity-75 small:hidden">{text}</p>
         </div>
-        <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full border border-current/20 transition duration-300 live:scale-115 live:border-transparent live:bg-primary live:text-primary-foreground live:ease-pop">
+        <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full border border-current/20 transition duration-300 live:scale-115 live:border-transparent live:bg-primary live:text-primary-foreground live:ease-pop small:hidden">
           {card ? <Expand className="size-4.5" /> : <ArrowRight className="size-5" />}
         </span>
       </div>

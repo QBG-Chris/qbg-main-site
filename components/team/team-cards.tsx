@@ -63,7 +63,7 @@ function Profile({ member: { slug, name, title, img, bio, education }, eager }: 
   );
 }
 
-function PersonCard({ member: { slug, name, title, img, hello, helloSide, tone }, card, eager, first }: {
+function PersonCard({ member: { slug, name, title, img, tone }, card, eager, first }: {
   member: TeamMember;
   /** Missing for someone without a profile. */
   card?: ExpandingCard;
@@ -86,17 +86,6 @@ function PersonCard({ member: { slug, name, title, img, hello, helloSide, tone }
           />
         </div>
       </div>
-      {hello && (
-        <p
-          aria-hidden="true"
-          className={cn(
-            "absolute top-[4%] z-10 w-max max-w-36 scale-0 rounded-3xl bg-foreground px-4 py-2.5 leading-tight font-extrabold text-background opacity-0 shadow-xl shadow-black/15 transition duration-200 live:scale-100 live:opacity-100 live:delay-100 live:duration-500 live:ease-pop",
-            helloSide === "left" ? "-left-1 origin-bottom-right rounded-br-md live:-rotate-4" : "-right-1 origin-bottom-left rounded-bl-md live:rotate-4",
-          )}
-        >
-          {hello}
-        </p>
-      )}
       <div data-snow="card" className="mx-3 mb-3 flex min-h-20 items-center gap-3 rounded-2xl bg-card p-3 pl-5 text-card-foreground shadow-sm ring-1 ring-border">
         <div className="min-w-0 flex-1">
           <h3 className="font-bold">
@@ -118,7 +107,7 @@ function PersonCard({ member: { slug, name, title, img, hello, helloSide, tone }
   );
 }
 
-/** Everyone at QBG. Each card says hi and opens into the person's profile, which also has its own page. */
+/** Everyone at QBG. Each card opens into the person's profile, which also has its own page. */
 export default function TeamCards() {
   // Profiles get their photos ready to open once the page has loaded, so they don't slow down the ones on screen.
   const pageLoaded = useSyncExternalStore(onPageLoad, () => document.readyState === "complete", () => false);
