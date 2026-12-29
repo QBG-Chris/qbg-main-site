@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
 import { requireUser } from "@/lib/auth";
+import type { FormResult } from "@/lib/form-result";
 import { emailInvitation, type InvitationEmailResult } from "@/lib/organization-invitations";
 import type { AssignableRole } from "@/lib/organization-roles";
 import {
@@ -49,7 +49,7 @@ export async function invitePerson(organizationId: string, _: FormResult, form: 
     { invitation_id: String(data), email, role: terms?.role ?? role, ...terms }, { ...from, isMember: false },
   );
   if (result === "sent") return { success: `Invitation sent to ${email}.` };
-  return { error: `The invitation is saved, but ${notEmailed[result]}. ${letThemKnow}` };
+  return { warning: `The invitation is saved, but ${notEmailed[result]}. ${letThemKnow}`, saved: true };
 }
 
 export async function withdrawInvitation(organizationId: string, invitationId: string): Promise<FormResult> {
@@ -64,7 +64,7 @@ async function saveTerms(organizationId: string, memberId: string, terms: TeamTe
   if (error) return { error };
   if (data !== "asked") {
     await settleAfterChange(organizationId);
-    return { success: "Saved." };
+    return { success: "Role and plan updated." };
   }
 
   // It shares more of their calendar or has them pay, so it became an invitation for them to answer.
@@ -75,7 +75,7 @@ async function saveTerms(organizationId: string, memberId: string, terms: TeamTe
   const result = offer ? await emailInvitation(offer, { ...from, isMember: true }) : "failed";
   const waiting = "They have to accept this first, because it shares more of their calendar or has them pay for their plan";
   if (result === "sent") return { success: `${waiting}. We’ve emailed them.` };
-  return { error: `${waiting}, but ${notEmailed[result]}. ${letThemKnow}` };
+  return { warning: `${waiting}, but ${notEmailed[result]}. ${letThemKnow}`, saved: true };
 }
 
 export async function changeTerms(
@@ -115,7 +115,7 @@ export async function removeMember(organizationId: string, memberId: string): Pr
   const { error } = await changeOrganization(organizationId, "remove_team_member", { p_member_id: memberId });
   if (error) return { error };
   await settleAfterChange(organizationId);
-  return { success: "Removed." };
+  return { success: "They’re off the team." };
 }
 
 export async function handOver(organizationId: string, memberId: string): Promise<FormResult> {

@@ -50,6 +50,21 @@ export type PaidBy = { name: string; endsAt: string | null; plan?: PaidPlan };
 export const salonCovers = (paidBy: PaidBy | null | undefined, plan: PaidPlan) =>
   Boolean(paidBy && !paidBy.endsAt && ((paidBy.plan ?? "pro") === "pro" || plan === "plus"));
 
+/**
+ * A paid plan someone has that wasn't bought here, such as a gifted or beta one. Stripe knows nothing
+ * about it, so there's no bill to manage. `endsAt` is when they go back to Free, or null for never.
+ */
+export type GivenPlan = { plan: PaidPlan; endsAt: string | null };
+
+/** Whether a given plan leaves someone nothing to buy. One that ends can be replaced before it does. */
+export const givenCovers = (given: GivenPlan | null | undefined, plan: PaidPlan) =>
+  Boolean(given && !given.endsAt && (given.plan === "pro" || plan === "plus"));
+
+/** "You have BlendIQ Pro until January 1, 2027, at no cost." */
+export const describeGiven = ({ plan, endsAt }: GivenPlan) =>
+  `You have BlendIQ ${PLANS[plan].name}${endsAt ? ` until ${givenDay.format(new Date(endsAt))},` : ""} at no cost.`;
+const givenDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
+
 export const FREE_FEATURES = [
   "Level Calculator and Formula Selector",
   "Client Vault with unlimited clients",

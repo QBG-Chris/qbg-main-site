@@ -4,7 +4,7 @@ import { Boxes } from "lucide-react";
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection, EmptyState } from "@/components/business-dashboard/dashboard-ui";
 import { Editor, Field, selectClass } from "@/components/business-dashboard/record-fields";
-import { quantity, Unavailable } from "@/components/team-workspace/workspace-ui";
+import { Panel, Panels, quantity, Unavailable } from "@/components/team-workspace/workspace-ui";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { managesPeople } from "@/lib/organization-roles";
@@ -64,7 +64,7 @@ export default async function InventoryPage({ params }: { params: Promise<{ orga
             {items.length ? (
               <ul className="divide-y divide-border">
                 {items.map((item) => (
-                  <li key={item.item_id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+                  <li key={item.item_id} className="space-y-1 py-4 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 wrap-anywhere">
                         <h3 className="flex flex-wrap items-center gap-2 font-semibold">
@@ -89,27 +89,31 @@ export default async function InventoryPage({ params }: { params: Promise<{ orga
                       </div>
                       <p className="text-lg font-bold tabular-nums">{quantity(item.quantity)}</p>
                     </div>
-                    <Editor label={`Take or add ${item.name}`}>
-                      <ActionForm action={changeStock.bind(null, organizationId, item.item_id)} submitLabel="Update" resetOnSuccess>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <Field label="What happened">
-                            <select name="direction" defaultValue="take" className={selectClass}>
-                              <option value="take">Took some out</option>
-                              <option value="add">Put some in</option>
-                            </select>
-                          </Field>
-                          <Field label="How many"><Input name="amount" inputMode="decimal" defaultValue="1" required /></Field>
-                        </div>
-                      </ActionForm>
-                    </Editor>
-                    {canEdit && (
-                      <Editor label={`Edit ${item.name}`}>
-                        <div className="space-y-6">
-                          <ActionForm action={saveStock.bind(null, organizationId, item.item_id)} submitLabel="Save"><StockFields item={item} /></ActionForm>
-                          <ActionForm action={deleteStock.bind(null, organizationId, item.item_id)} submitLabel="Delete product" variant="destructive" />
-                        </div>
-                      </Editor>
-                    )}
+                    <Panels>
+                      <Panel group={item.item_id} label={<>Take or add<span className="sr-only"> {item.name}</span></>}>
+                        <ActionForm action={changeStock.bind(null, organizationId, item.item_id)} submitLabel="Update" resetOnSuccess>
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="What happened">
+                              <select name="direction" defaultValue="take" className={selectClass}>
+                                <option value="take">Took some out</option>
+                                <option value="add">Put some in</option>
+                              </select>
+                            </Field>
+                            <Field label="How many"><Input name="amount" inputMode="decimal" defaultValue="1" required /></Field>
+                          </div>
+                        </ActionForm>
+                      </Panel>
+                      {canEdit && (
+                        <>
+                          <Panel group={item.item_id} label={<>Edit<span className="sr-only"> {item.name}</span></>}>
+                            <ActionForm action={saveStock.bind(null, organizationId, item.item_id)} submitLabel="Save"><StockFields item={item} /></ActionForm>
+                          </Panel>
+                          <Panel group={item.item_id} label={<>Delete<span className="sr-only"> {item.name}</span></>}>
+                            <ActionForm action={deleteStock.bind(null, organizationId, item.item_id)} submitLabel="Delete product" variant="destructive" />
+                          </Panel>
+                        </>
+                      )}
+                    </Panels>
                   </li>
                 ))}
               </ul>

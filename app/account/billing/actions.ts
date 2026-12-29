@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import type { FormResult } from "@/lib/form-result";
 import { isBillingPeriod, isPaidPlan, PLANS, type PlanOption } from "@/lib/plan";
 import {
   billingPath,
@@ -96,7 +96,7 @@ export async function switchPlan({ plan, every }: PlanOption, quotedAt: number |
   }
   revalidatePath(billingPath("blendiq"));
   if (result === "unpaid")
-    return { error: "Your payment didn’t go through, so your plan hasn’t changed. Pay the open invoice below within a day to finish." };
+    return { warning: "Your payment didn’t go through, so your plan hasn’t changed. Pay the open invoice below within a day to finish." };
   const name = `BlendIQ ${PLANS[plan].name}, paid ${every}ly`;
   return { success: result === "changed"
     ? `You’re on ${name}. The app shows a new plan in a moment.`

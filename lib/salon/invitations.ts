@@ -54,6 +54,6 @@ export async function invitePending(organizationId: string, id: string) {
     .update({ delivery: sent ? "sent" : "failed" })
     .eq("organization_id", organizationId).eq("id", id).eq("setup_hash", hash);
   if (!sent) return { error: "Email delivery failed. The account is saved. Choose Resend link in the roster." };
-  if (deliveryError) return { error: "Email sent, but its delivery status could not be saved." };
+  if (deliveryError) return { warning: "Email sent, but its delivery status could not be saved.", saved: true };
   return { success: `Setup link sent to ${data.email}.` };
 }

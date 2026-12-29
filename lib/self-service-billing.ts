@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { getCurrentUser } from "@/lib/auth";
-import { getBillingAccount, type PaidBy } from "@/lib/billing";
+import { getBillingAccount, type GivenPlan, type PaidBy } from "@/lib/billing";
 import { organizationPath, requireOrganizationManager } from "@/lib/organizations";
 import { optionForLookupKey, planForLookupKey, planMoves, type PlanOption, type Seats } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
@@ -48,6 +48,8 @@ export type BillingOverview = {
   plan: PlanChanges | null;
   /** The salon that pays for the person now, when this is their own plan. */
   paidBy: PaidBy | null;
+  /** A plan of their own that they don't pay for, from before or after they had a card here. */
+  given: GivenPlan | null;
   paymentMethod: { label: string; expires: string | null } | null;
   profile: BillingProfile;
   /** `due` is what is still payable, or 0. */
@@ -77,6 +79,7 @@ type Billing = {
   stripe: Stripe;
   customer: string;
   paidBy?: PaidBy | null;
+  given?: GivenPlan | null;
   subscription: () => Promise<Stripe.Subscription | null | undefined>;
 };
 
@@ -95,6 +98,7 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
   let customer: string | null | undefined;
   let subscriptionId: string | null | undefined;
   let paidBy: PaidBy | null = null;
+  let given: GivenPlan | null = null;
   if (team) {
     // Responds 404 to everyone but the team's owner and managers.
     await requireOrganizationManager(team);
@@ -106,6 +110,7 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
     customer = account?.customerId;
     subscriptionId = account?.subscriptionId;
     paidBy = account?.paidBy ?? null;
+    given = account?.given ?? null;
   }
   if (!customer) return null;
   if (!process.env.STRIPE_SECRET_KEY) throw new Error("Billing is not configured.");
@@ -114,6 +119,7 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
     stripe,
     customer,
     paidBy,
+    given,
     subscription: async () => (subscriptionId
       ? stripe.subscriptions.retrieve(subscriptionId, { expand: ["schedule.phases.items.price"] })
       : null),
@@ -240,6 +246,7 @@ export async function getBillingOverview(scope: BillingScope): Promise<BillingOv
     scope,
     plan,
     paidBy: billing.paidBy ?? null,
+    given: billing.given ?? null,
     subscription: subscription
       ? {
           status: subscription.status,

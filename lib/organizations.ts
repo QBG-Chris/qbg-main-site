@@ -179,7 +179,8 @@ export type MyInvitation = StoredTerms & {
   invited_by_email: string | null;
 };
 
-const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
+/** Every salon the signed-in person is in, and the invitations waiting for them. */
+export const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
   if (!(await getCurrentUser())) return { teams: [], invitations: [] };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("team_overview");

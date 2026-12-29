@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
@@ -7,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { TermsFields } from "@/components/team-workspace/terms-fields";
+import { Panel, Panels } from "@/components/team-workspace/workspace-ui";
 import { assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
   isPaying, offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
@@ -16,6 +16,7 @@ import { ROSTER_PATH } from "@/lib/salon/access";
 import {
   leavingNote, memberCents, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
 } from "@/lib/team-terms";
+import { cn } from "@/lib/utils";
 import { changeTerms, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
 
 /** What every row needs to know about the page it's on. */
@@ -28,7 +29,7 @@ type Organization = {
   plan: TeamPlan | null;
 };
 
-const grid = "mt-7 grid items-start gap-6 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
+const page = "mt-7 max-w-3xl space-y-6";
 const rowClass = "space-y-3 py-5 first:pt-0 last:pb-0";
 const rowHeader = "flex flex-wrap items-start justify-between gap-3";
 const lastDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" });
@@ -46,16 +47,6 @@ const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => te
   role: TERM_ROLES.find((choice) => choice === role) ?? "stylist",
   employment_type: role === "booth_renter" ? "booth_renter" : "commission",
 };
-
-/** One change to make to a person. Panels in the same group open one at a time. */
-function Panel({ group, label, children }: { group: string; label: ReactNode; children: ReactNode }) {
-  return (
-    <details name={group} className="min-w-0 open:w-full">
-      <summary className="cursor-pointer py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">{label}</summary>
-      <div className="space-y-4 pb-2 wrap-anywhere">{children}</div>
-    </details>
-  );
-}
 
 function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organization & {
   member: OrganizationMember;
@@ -98,7 +89,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
       )}
 
       {!isViewer && canChangePerson(viewer.role, role) && (
-        <div className="flex flex-wrap items-start gap-x-5">
+        <Panels>
           <Panel group={id} label={<>Role and plan<span className="sr-only"> for {name}</span></>}>
             <ActionForm action={changeTerms.bind(null, organizationId, id)} submitLabel="Save">
               <TermsFields
@@ -129,7 +120,7 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
             </p>
             <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />
           </Panel>
-        </div>
+        </Panels>
       )}
     </li>
   );
@@ -166,61 +157,56 @@ function InvitationRow({ invitation, organizationId, viewer }: Organization & { 
   );
 }
 
-function RolesCard({ members, qbg = false }: { members?: OrganizationMember[]; qbg?: boolean }) {
+/** For looking up, so it stays folded away. */
+function Roles({ members, qbg }: { members: OrganizationMember[]; qbg: boolean }) {
   return (
-    <DashboardSection id="roles" title="Roles" description="What each role can do, and how many people have it.">
-      <dl className="divide-y divide-border">
+    <Editor label="What each role can do">
+      <dl className="divide-y divide-border text-sm">
         {ORGANIZATION_ROLES.map((role) => {
-          const count = members?.filter((member) => member.role === role).length;
+          const count = members.filter((member) => member.role === role).length;
           if (role === "member" && !count) return null;
           return (
-            <div key={role} className="space-y-1 py-4 first:pt-0 last:pb-0">
+            <div key={role} className="space-y-1 py-3.5 first:pt-0 last:pb-0">
               <dt className="flex items-baseline justify-between gap-3 font-semibold">
                 {roleLabel(role)}
                 <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-                  {count === undefined ? <Skeleton className="w-14" /> : count === 1 ? "1 person" : count ? `${count} people` : "Nobody yet"}
+                  {count === 1 ? "1 person" : count ? `${count} people` : "Nobody yet"}
                 </span>
               </dt>
-              <dd className="text-sm text-muted-foreground">{describeRole(role, qbg)}</dd>
+              <dd className="text-muted-foreground">{describeRole(role, qbg)}</dd>
             </div>
           );
         })}
       </dl>
-    </DashboardSection>
-  );
-}
-
-/** What the salon pays for its people, and the way to change it. */
-function PlanCard({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
-  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, monthly_cents: cents, invited_cents: invited } = plan;
-  const seats = (plan.plus_seats ?? 0) + (plan.pro_seats ?? 0);
-  const people = seats === 1 ? "1 person’s plan" : `${seats} people’s plans`;
-  return (
-    <DashboardSection id="plans" title="BlendIQ plans">
-      <div className="space-y-4 text-sm">
-        {owes ? (
-          <p role="alert" className="font-medium text-destructive">
-            The salon’s last payment didn’t go through, so the plans it pays for are off right now.
-          </p>
-        ) : seats === 0 ? (
-          <p>The salon isn’t paying for anyone’s plan.</p>
-        ) : (
-          <p>
-            {pays ? `The salon pays for ${people}: ` : `Once its billing is on, the salon pays for ${people}: `}
-            <span className="tabular-nums">{formatCents(cents ?? 0)}</span> a month.
-            {pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
-          </p>
-        )}
-        {!!invited && <p className="text-muted-foreground">Open invitations would add {formatCents(invited)} a month.</p>}
-        <Link href={`${organizationPath(organizationId)}/billing`} className="inline-block font-medium text-primary hover:underline">
-          {owes ? "Fix the payment" : pays ? "Manage billing" : seats > 0 ? "Turn on billing" : "Choose who the salon pays for"}
-        </Link>
-      </div>
-    </DashboardSection>
+    </Editor>
   );
 }
 
 const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
+
+/** What the salon pays for its people in a line or two. Billing has the rest. */
+function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
+  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, monthly_cents: cents, invited_cents: invited } = plan;
+  const seats = (plan.plus_seats ?? 0) + (plan.pro_seats ?? 0);
+  const people = seats === 1 ? "1 person’s plan" : `${seats} people’s plans`;
+  return (
+    <div id="plans" className={cn(
+      "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl border p-4 text-sm",
+      owes ? "border-destructive/35 bg-destructive/10" : "border-border bg-card",
+    )}>
+      <p role={owes ? "alert" : undefined} className="min-w-0">
+        {owes ? "The salon’s last payment didn’t go through, so the plans it pays for are off right now."
+          : seats === 0 ? "The salon isn’t paying for anyone’s BlendIQ plan."
+          : `${pays ? "The salon pays" : "Once its billing is on, the salon pays"} for ${people}: ${formatCents(cents ?? 0)} a month.`}
+        {!owes && pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
+        {!!invited && ` Open invitations would add ${formatCents(invited)}.`}
+      </p>
+      <Link href={`${organizationPath(organizationId)}/billing`} className="font-medium text-primary hover:underline">
+        {owes ? "Fix the payment" : pays || seats === 0 ? "Open Billing" : "Turn on billing"}
+      </Link>
+    </div>
+  );
+}
 
 /** Who is in the organization, the role each of them has, and the invitations still waiting. */
 export function OrganizationMembers({ members, invitations, ...organization }: Organization & OrganizationPeople) {
@@ -228,51 +214,45 @@ export function OrganizationMembers({ members, invitations, ...organization }: O
   const waiting = invitations.filter((invitation) => !members.some((member) => offerTo(member, [invitation])));
 
   return (
-    <div className={grid}>
-      <div className="space-y-6">
-        <DashboardSection id="members" title="Members">
-          {/* A removed person's row takes its own message with it, so the new total is announced instead. */}
-          <LoadingStatus>{`Members: ${members.length}. Invitations waiting: ${waiting.length}.`}</LoadingStatus>
-          <div className="space-y-5">
-            <Editor label="Invite someone">
-              <ActionForm action={invitePerson.bind(null, organizationId)} submitLabel="Send invitation" resetOnSuccess>
-                <label className="block space-y-1.5 text-sm font-medium">
-                  <span className="block">Email</span>
-                  <Input type="email" name="email" maxLength={254} autoComplete="off" required />
-                </label>
-                <TermsFields roles={termRoles(viewer.role)} initial={STANDARD_TERMS} cost={costOf(plan)} />
-                <p className="text-sm text-muted-foreground">
-                  We’ll email them a link to sign in with this address and accept. They can also accept in the BlendIQ app. The invitation is open for 14 days.
-                </p>
-              </ActionForm>
-            </Editor>
-            <ul className="divide-y divide-border">
-              {members.map((member) => (
-                <MemberRow key={member.member_id} member={member} offer={offerTo(member, invitations)} {...organization} />
-              ))}
-            </ul>
-            {qbg && (
-              <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-                Salon portal logins are a separate list, and changes here don’t affect them. Manage those in{" "}
-                <Link href={ROSTER_PATH} className="font-medium text-primary hover:underline">Salon onboarding</Link>.
-              </p>
-            )}
-          </div>
+    <div className={page}>
+      <Editor label="Invite someone">
+        <ActionForm action={invitePerson.bind(null, organizationId)} submitLabel="Send invitation" resetOnSuccess>
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span className="block">Email</span>
+            <Input type="email" name="email" maxLength={254} autoComplete="off" required />
+          </label>
+          <TermsFields roles={termRoles(viewer.role)} initial={STANDARD_TERMS} cost={costOf(plan)} />
+          <p className="text-sm text-muted-foreground">
+            We’ll email them a link to sign in with this address and accept. They can also accept in the BlendIQ app. The invitation is open for 14 days.
+          </p>
+        </ActionForm>
+      </Editor>
+      {plan && <PlanNote plan={plan} organizationId={organizationId} />}
+      {waiting.length > 0 && (
+        <DashboardSection id="invitations" title="Invitations" description="People who haven’t joined yet.">
+          <ul className="divide-y divide-border">
+            {waiting.map((invitation) => (
+              <InvitationRow key={invitation.invitation_id} invitation={invitation} {...organization} />
+            ))}
+          </ul>
         </DashboardSection>
-        {waiting.length > 0 && (
-          <DashboardSection id="invitations" title="Invitations" description="People who haven’t joined yet.">
-            <ul className="divide-y divide-border">
-              {waiting.map((invitation) => (
-                <InvitationRow key={invitation.invitation_id} invitation={invitation} {...organization} />
-              ))}
-            </ul>
-          </DashboardSection>
-        )}
-      </div>
-      <div className="space-y-6">
-        {plan && <PlanCard plan={plan} organizationId={organizationId} />}
-        <RolesCard members={members} qbg={qbg} />
-      </div>
+      )}
+      <DashboardSection id="members" title="Members">
+        {/* A removed person's row takes its own message with it, so the new total is announced instead. */}
+        <LoadingStatus>{`Members: ${members.length}. Invitations waiting: ${waiting.length}.`}</LoadingStatus>
+        <ul className="divide-y divide-border">
+          {members.map((member) => (
+            <MemberRow key={member.member_id} member={member} offer={offerTo(member, invitations)} {...organization} />
+          ))}
+        </ul>
+      </DashboardSection>
+      <Roles members={members} qbg={qbg} />
+      {qbg && (
+        <p className="text-sm text-muted-foreground">
+          Salon portal logins are a separate list, and changes here don’t affect them. Manage those in{" "}
+          <Link href={ROSTER_PATH} className="font-medium text-primary hover:underline">Salon onboarding</Link>.
+        </p>
+      )}
     </div>
   );
 }
@@ -280,30 +260,27 @@ export function OrganizationMembers({ members, invitations, ...organization }: O
 /** Holds the page's shape until the members load. */
 export function OrganizationMembersSkeleton() {
   return (
-    <div className={grid}>
+    <div className={page}>
       <LoadingStatus>Loading the members…</LoadingStatus>
+      <Skeleton className="block h-12.5 w-full rounded-xl" />
       <DashboardSection id="members" title="Members">
-        <div className="space-y-5">
-          <Skeleton className="block h-12.5 w-full rounded-xl" />
-          <ul className="divide-y divide-border">
-            {[1, 2, 3].map((placeholder) => (
-              <li key={placeholder} className={rowClass}>
-                <div className={rowHeader}>
-                  <div className="flex min-w-0 items-start gap-3">
-                    <Skeleton className="size-10 shrink-0 rounded-full" />
-                    <div className="space-y-1">
-                      <p><Skeleton className="w-32" /></p>
-                      <p className="text-sm"><Skeleton className="w-48" /></p>
-                    </div>
+        <ul className="divide-y divide-border">
+          {[1, 2, 3].map((placeholder) => (
+            <li key={placeholder} className={rowClass}>
+              <div className={rowHeader}>
+                <div className="flex min-w-0 items-start gap-3">
+                  <Skeleton className="size-10 shrink-0 rounded-full" />
+                  <div className="space-y-1">
+                    <p><Skeleton className="w-32" /></p>
+                    <p className="text-sm"><Skeleton className="w-48" /></p>
                   </div>
-                  <Skeleton className="h-6.5 w-16 rounded-full" />
                 </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+                <Skeleton className="h-6.5 w-16 rounded-full" />
+              </div>
+            </li>
+          ))}
+        </ul>
       </DashboardSection>
-      <RolesCard />
     </div>
   );
 }

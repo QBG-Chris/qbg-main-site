@@ -9,7 +9,7 @@ import {
 } from "@stripe/react-stripe-js/checkout";
 import { LoaderCircle, LockKeyhole } from "lucide-react";
 import {
-  FormError, InlinePanel, PanelButtons, StripeFields, StripeLoading, StripeUnavailable, useStripeFields,
+  FormError, InlinePanel, PanelButtons, StripeFields, StripeLoading, StripeUnavailable, useFormError, useStripeFields,
 } from "@/components/billing/form-parts";
 import { useStripeForm } from "@/components/billing/use-stripe-form";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,7 @@ function PaymentStep({ collectContact = false, onComplete, onCancel }: CheckoutP
   const payment = useStripeFields();
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { error, fail, clear } = useFormError();
 
   if (state.type === "loading") return <CheckoutSkeleton collectContact={collectContact} />;
   if (state.type === "error") {
@@ -74,13 +74,14 @@ function PaymentStep({ collectContact = false, onComplete, onCancel }: CheckoutP
 
   async function pay(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     const phoneNumber = collectContact ? toE164(phone) : undefined;
     if (phoneNumber === null) {
-      setError("Enter a valid phone number. Include the country code if it’s outside the US.");
+      fail("Enter a valid phone number. Include the country code if it’s outside the US.");
       return;
     }
     setBusy(true);
-    setError("");
+    clear();
     try {
       // Bank approval opens over this page, so the customer never leaves it.
       const result = await checkout.confirm({ redirect: "if_required", ...(phoneNumber && { phoneNumber }) });
@@ -88,9 +89,9 @@ function PaymentStep({ collectContact = false, onComplete, onCancel }: CheckoutP
         onComplete(result.session.id);
         return;
       }
-      setError(result.error.message);
+      fail(result.error.message);
     } catch {
-      setError("We couldn’t reach the payment service. Check your account before trying again.");
+      fail("We couldn’t reach the payment service. Check your account before trying again.");
     }
     setBusy(false);
   }
@@ -129,7 +130,7 @@ function PaymentStep({ collectContact = false, onComplete, onCancel }: CheckoutP
       )}
       <StripeFields form="payment" status={payment.status}><PaymentElement {...payment.events} /></StripeFields>
       <FormError>{error}</FormError>
-      <PanelButtons submitLabel={`Pay ${total.total.amount}`} busy={busy} onCancel={onCancel} />
+      <PanelButtons submitLabel={`Pay ${total.total.amount}`} busy={busy} failed={Boolean(error)} onCancel={onCancel} />
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <LockKeyhole className="size-3.5 shrink-0" aria-hidden /> Payments are encrypted and processed by Stripe.
       </p>
@@ -157,14 +158,14 @@ export default function CheckoutForm({
 }) {
   const [clientSecret, setClientSecret] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { error, fail, clear } = useFormError();
 
   async function open() {
     setBusy(true);
-    setError("");
+    clear();
     const result = await start().catch(() => ({ clientSecret: undefined, error: "We couldn’t connect to billing. Please try again." }));
     setClientSecret(result.clientSecret);
-    setError(result.error ?? "");
+    if (result.error) fail(result.error);
     setBusy(false);
   }
 

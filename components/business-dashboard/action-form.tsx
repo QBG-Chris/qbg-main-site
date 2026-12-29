@@ -1,30 +1,35 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
-import { unstable_rethrow } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
+import { useSave } from "@/components/business-dashboard/use-save";
+import { SaveButton } from "@/components/ui/save-button";
+import { wasSaved, type FormResult } from "@/lib/form-result";
 
-/** An unanswered request may still have been saved, so ask people to look before repeating it. */
-export function connectionError(error: unknown): FormResult {
-  // Redirects and "not found" also arrive as errors. Next.js handles those.
-  unstable_rethrow(error);
-  return { error: "We couldn’t confirm this was saved. Refresh the page to check before trying again." };
-}
+/** What a finished button says, by the first word of its label. */
+const DONE: Record<string, string> = {
+  Add: "Added", Create: "Created", Delete: "Deleted", Pay: "Paid", Record: "Recorded", Remove: "Removed", Save: "Saved", Send: "Sent",
+  Sign: "Signed", Update: "Updated", Withdraw: "Withdrawn",
+};
+export const doneLabel = (label: string) => DONE[label.split(" ", 1)[0]] ?? "Done";
 
 export function ActionForm({
   action,
   children,
   submitLabel,
+  savedLabel = doneLabel(submitLabel),
   variant = "default",
   resetOnSuccess = false,
+  redirected,
   onOptimistic,
 }: {
   action: (state: FormResult, form: FormData) => Promise<FormResult>;
   children?: ReactNode;
   submitLabel: string;
+  savedLabel?: string;
   variant?: "default" | "outline" | "destructive";
   resetOnSuccess?: boolean;
+  /** What to say when it worked and the action leads to another page. */
+  redirected?: string;
   /**
    * Show the expected result with a `useOptimistic` setter. React replaces it with the saved
    * data, or undoes it if the action fails. Leave it out when money moves or a contract is
@@ -32,32 +37,37 @@ export function ActionForm({
    */
   onOptimistic?: (form: FormData) => void;
 }) {
-  const [result, dispatch, pending] = useActionState(
-    (state: FormResult, form: FormData) => action(state, form).catch(connectionError), {},
-  );
+  const { stage, result, isPending, save, onSettled } = useSave((form: FormData) => action({}, form), { redirected });
   const form = useRef<HTMLFormElement>(null);
+  const problemId = useId();
+  // A toast goes away, and this has to be read while putting it right.
+  const problem = isPending ? undefined : result.error ?? result.warning;
 
   useEffect(() => {
-    if (result.success && resetOnSuccess) form.current?.reset();
+    if (wasSaved(result) && resetOnSuccess) form.current?.reset();
   }, [result, resetOnSuccess]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    startTransition(() => {
-      onOptimistic?.(data);
-      dispatch(data);
-    });
+    save(data, () => onOptimistic?.(data));
   }
 
   return (
-    <form ref={form} action={dispatch} onSubmit={submit} className="space-y-3">
-      <fieldset disabled={pending} className="min-w-0 space-y-4 disabled:opacity-65">
-        {children}
-        <Button type="submit" variant={variant}>{pending ? "Saving…" : submitLabel}</Button>
-      </fieldset>
-      {!pending && result.error && <p role="alert" className="text-sm font-medium text-destructive">{result.error}</p>}
-      {!pending && result.success && <p role="status" className="text-sm font-medium text-foreground">{result.success}</p>}
+    <form ref={form} onSubmit={submit} className="space-y-4">
+      {/* The button stays out of this, as a disabled one would lose the keyboard's focus. */}
+      {children && <fieldset disabled={isPending} className="min-w-0 space-y-4 transition-opacity disabled:opacity-65">{children}</fieldset>}
+      {problem && (
+        <p id={problemId} className={`text-sm font-medium motion-safe:animate-in motion-safe:fade-in-0 ${result.error ? "text-destructive" : "text-(--status-warning-ink)"}`}>
+          {problem}
+        </p>
+      )}
+      <SaveButton
+        type="submit" variant={variant} stage={stage} savedLabel={savedLabel} onSettled={onSettled}
+        aria-describedby={problem ? problemId : undefined}
+      >
+        {submitLabel}
+      </SaveButton>
     </form>
   );
 }

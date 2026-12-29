@@ -5,6 +5,7 @@ import Footer from "@/components/footer/footer";
 import ScrollReveal from "@/components/motion/scroll-reveal";
 import SmoothScroll from "@/components/motion/smooth-scroll";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { Toaster } from "@/components/ui/toaster";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { christmasThemeScript } from "@/lib/christmas-theme";
@@ -108,6 +109,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Footer />
           <SmoothScroll />
           <ScrollReveal />
+          <Toaster />
           <Analytics />
           <SpeedInsights />
         </ThemeProvider>

@@ -3,10 +3,10 @@
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import createClient from "@/app/supabase/server";
+import type { FormResult } from "@/lib/form-result";
 import { PORTAL_PATH, salonService } from "@/lib/salon/access";
 import { setupHash } from "@/lib/salon/invitations";
 import { passwordError, passwordGuidance } from "@/lib/salon/password";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
 
 const invalid = { error: "This link has expired or has already been used. Ask your salon admin to resend it." };
 

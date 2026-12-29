@@ -1,6 +1,5 @@
-import { requireSection } from "@/lib/organizations";
+import { SectionPage, type SectionLayoutProps } from "@/components/team-workspace/section-page";
 
-export default async function CalendarLayout({ children, params }: { children: React.ReactNode; params: Promise<{ organizationId: string }> }) {
-  await requireSection((await params).organizationId, "calendar");
-  return children;
+export default function CalendarLayout(props: SectionLayoutProps) {
+  return <SectionPage section="calendar" {...props} />;
 }

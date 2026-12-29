@@ -4,13 +4,14 @@ import { useState, type FormEvent } from "react";
 import { AddressElement, Elements, useElements } from "@stripe/react-stripe-js";
 import { saveBillingProfile } from "@/app/account/billing/actions";
 import {
-  FormError, InlinePanel, PanelButtons, StripeFields, StripeUnavailable, useStripeFields,
+  FormError, InlinePanel, PanelButtons, StripeFields, StripeUnavailable, useFormError, useStripeFields,
 } from "@/components/billing/form-parts";
 import { useStripeForm } from "@/components/billing/use-stripe-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { BillingProfile, BillingScope } from "@/lib/self-service-billing";
+import { showToast } from "@/lib/toasts";
 
 function ProfileFields({
   scope, profile, onSaved, onCancel,
@@ -19,14 +20,14 @@ function ProfileFields({
   const [email, setEmail] = useState(profile.email);
   const { status, events } = useStripeFields();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { error, fail, clear } = useFormError();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = elements?.getElement("address");
-    if (!element) return;
+    if (!element || busy) return;
     setBusy(true);
-    setError("");
+    clear();
     try {
       // Also marks any missing fields inside the address form.
       const { complete, value } = await element.getValue();
@@ -36,12 +37,12 @@ function ProfileFields({
           name, email, phone: phone ?? "", address: { ...address, line2: address.line2 ?? "" },
         });
         if (result.success) return onSaved(result.success);
-        setError(result.error ?? "");
+        fail(result.error ?? "We couldn’t save your billing details. Please try again.");
       } else {
-        setError("Complete your name and billing address.");
+        fail("Complete your name and billing address.");
       }
     } catch {
-      setError("We couldn’t save your billing details. Please try again.");
+      fail("We couldn’t save your billing details. Please try again.");
     }
     setBusy(false);
   }
@@ -67,7 +68,7 @@ function ProfileFields({
         />
       </StripeFields>
       <FormError>{error}</FormError>
-      <PanelButtons submitLabel="Save billing details" busy={busy} disabled={status !== "ready"} onCancel={onCancel} />
+      <PanelButtons submitLabel="Save billing details" busy={busy} failed={Boolean(error)} disabled={status !== "ready"} onCancel={onCancel} />
     </form>
   );
 }
@@ -75,7 +76,6 @@ function ProfileFields({
 export function ProfileForm({ scope, profile }: { scope: BillingScope; profile: BillingProfile }) {
   const { stripe, failed, appearance } = useStripeForm();
   const [open, setOpen] = useState(false);
-  const [saved, setSaved] = useState("");
 
   if (failed) return <StripeUnavailable />;
   if (open) {
@@ -86,7 +86,7 @@ export function ProfileForm({ scope, profile }: { scope: BillingScope; profile: 
             scope={scope}
             profile={profile}
             onSaved={(message) => {
-              setSaved(message);
+              showToast(message, "success");
               setOpen(false);
             }}
             onCancel={() => setOpen(false)}
@@ -96,9 +96,6 @@ export function ProfileForm({ scope, profile }: { scope: BillingScope; profile: 
     );
   }
   return (
-    <div className="space-y-3">
-      <Button variant="outline" onClick={() => { setSaved(""); setOpen(true); }}>Edit billing details</Button>
-      {saved && <p role="status" className="text-sm font-medium">{saved}</p>}
-    </div>
+    <Button variant="outline" onClick={() => setOpen(true)}>Edit billing details</Button>
   );
 }

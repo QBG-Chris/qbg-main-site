@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import type { FormResult } from "@/lib/form-result";
 import { organizationPath, requireOrganizationManager } from "@/lib/organizations";
 import { finishSalonCheckout, openSalonCheckout } from "@/lib/salon-plans";
 

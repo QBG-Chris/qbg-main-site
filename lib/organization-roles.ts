@@ -26,7 +26,7 @@ const ROLES: Record<OrganizationRole, {
   admin: {
     label: "Manager",
     access: "Manages everyone except the owner and other managers, books for the team and sees its sales.",
-    qbgAccess: "On this site, also opens the business dashboard and salon onboarding.",
+    qbgAccess: "On this site, also opens salon onboarding.",
   },
   // The app and this site call this role Assistant. It keeps the name it's stored under.
   front_desk: {
@@ -44,7 +44,6 @@ const ROLES: Record<OrganizationRole, {
   member: {
     label: "Member",
     access: "Only sees names and busy times. Choose one of the other roles for them.",
-    qbgAccess: "On this site, also opens the business dashboard.",
   },
 };
 

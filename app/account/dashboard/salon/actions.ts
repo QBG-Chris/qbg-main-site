@@ -2,12 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { isDashboardId } from "@/lib/booth-rentals";
-import { BUSINESS_DASHBOARD_PATH } from "@/lib/business-dashboard";
-import { locationPath } from "@/lib/business-locations";
+import { LOCATIONS_PATH, locationPath } from "@/lib/business-locations";
+import type { FormResult } from "@/lib/form-result";
 import { requireSalonManager, ROSTER_PATH, salonService } from "@/lib/salon/access";
 import { invitePending } from "@/lib/salon/invitations";
 import { passwordError, passwordGuidance } from "@/lib/salon/password";
-import type { FormResult } from "../locations/actions";
 
 function field(form: FormData, name: string) {
   const value = form.get(name);
@@ -83,10 +82,12 @@ export async function createSalonAccount(_: FormResult, form: FormData): Promise
     return { error: "Couldn’t link the login. Retry with email setup to finish onboarding." };
   }
 
-  const result = immediate ? { success: `${first} can sign in now.` } : await invitePending(organizationId, saved.data.id);
+  // The account is there either way, so only the email is left to send again.
+  const invited = immediate ? { success: `${first} can sign in now.` } : await invitePending(organizationId, saved.data.id);
+  const result: FormResult = "error" in invited ? { warning: invited.error, saved: true } : invited;
   revalidatePath(ROSTER_PATH);
   if (location) {
-    revalidatePath(BUSINESS_DASHBOARD_PATH);
+    revalidatePath(LOCATIONS_PATH);
     revalidatePath(locationPath(location));
   }
   return result;
@@ -111,5 +112,5 @@ export async function manageSalonAccount(id: string, action: "resend" | "archive
     .select("id").maybeSingle();
   revalidatePath(ROSTER_PATH);
   if (error || !data) return { error: "Couldn’t update this account. Refresh and try again." };
-  return { success: archive ? "Account archived." : "Account restored." };
+  return { success: archive ? "Account archived." : "Access restored." };
 }

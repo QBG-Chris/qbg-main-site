@@ -76,6 +76,21 @@ export function Stepper({ label, previous, next, unit }: { label: string; previo
   );
 }
 
+/** One change to make to something in a list. Panels in the same group open one at a time. */
+export function Panel({ group, label, children }: { group: string; label: ReactNode; children: ReactNode }) {
+  return (
+    <details name={group} className="min-w-0 open:w-full">
+      <summary className="cursor-pointer py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">{label}</summary>
+      <div className="space-y-4 pb-2 wrap-anywhere">{children}</div>
+    </details>
+  );
+}
+
+/** Holds a row's panels side by side until one opens. */
+export function Panels({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-start gap-x-5">{children}</div>;
+}
+
 /** A yes or no that goes along with a form. */
 export function Toggle({ name, label, detail, defaultChecked, disabled }: {
   name: string; label: string; detail?: string; defaultChecked?: boolean; disabled?: boolean;

@@ -4,7 +4,7 @@ import { Scissors } from "lucide-react";
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection, EmptyState } from "@/components/business-dashboard/dashboard-ui";
 import { Editor, Field } from "@/components/business-dashboard/record-fields";
-import { dollars, Toggle, Unavailable } from "@/components/team-workspace/workspace-ui";
+import { dollars, Panel, Panels, Toggle, Unavailable } from "@/components/team-workspace/workspace-ui";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { managesPeople } from "@/lib/organization-roles";
@@ -75,7 +75,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ organ
         <DashboardSection key={category ?? ""} id={`category-${categories.indexOf(category)}`} title={category ?? (categories.length > 1 ? "Other" : "Menu")}>
           <ul className="divide-y divide-border">
             {services.filter((service) => service.category === category).map((service) => (
-              <li key={service.service_id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <li key={service.service_id} className="space-y-1 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 wrap-anywhere">
                     <h3 className="font-semibold">{service.name}</h3>
@@ -85,16 +85,18 @@ export default async function ServicesPage({ params }: { params: Promise<{ organ
                   <p className="font-semibold tabular-nums">{service.price_is_from && "from "}{dollars(service.price)}</p>
                 </div>
                 {canEdit && (
-                  <Editor label={`Edit ${service.name}`}>
-                    <div className="space-y-6">
+                  <Panels>
+                    <Panel group={service.service_id} label={<>Edit<span className="sr-only"> {service.name}</span></>}>
                       <ActionForm action={saveService.bind(null, organizationId, service.service_id)} submitLabel="Save">
                         <ServiceFields service={service} stylists={stylists} />
                       </ActionForm>
+                    </Panel>
+                    <Panel group={service.service_id} label={<>Delete<span className="sr-only"> {service.name}</span></>}>
                       <ActionForm action={deleteService.bind(null, organizationId, service.service_id)} submitLabel="Delete service" variant="destructive">
                         <p className="text-sm text-muted-foreground">It comes off the menu, and off the booking page of everyone who offers it. Visits that are booked stay.</p>
                       </ActionForm>
-                    </div>
-                  </Editor>
+                    </Panel>
+                  </Panels>
                 )}
               </li>
             ))}

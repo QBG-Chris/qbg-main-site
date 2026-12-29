@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { BUSINESS_DASHBOARD_PATH } from "@/lib/business-dashboard";
 import {
+  LOCATIONS_PATH,
   locationPath,
   renterPath,
   requireBoothRenter,
@@ -22,9 +22,8 @@ import {
   salonToday,
   type RentalContract,
 } from "@/lib/booth-rentals";
+import type { FormResult } from "@/lib/form-result";
 import { recordRentCash, startCashRent, syncRentBilling } from "@/lib/salon/rent";
-
-export type FormResult = { error?: string; success?: string };
 
 class ValidationError extends Error {}
 
@@ -95,7 +94,7 @@ function contractFields(form: FormData) {
 }
 
 function refreshDashboards(locationId: string, renterId?: string) {
-  revalidatePath(BUSINESS_DASHBOARD_PATH);
+  revalidatePath(LOCATIONS_PATH);
   revalidatePath(locationPath(locationId));
   if (renterId) revalidatePath(renterPath(locationId, renterId));
 }

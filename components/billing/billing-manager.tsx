@@ -73,7 +73,7 @@ function ChangePlan({ plan, until }: { plan: PlanChanges; until: number | null }
       })}
       {later.map((to) => (
         <Editor key={`${to.plan}-${to.every}`} label={labelOf(to, "Change")}>
-          <ActionForm action={switchPlan.bind(null, to, null)} submitLabel={labelOf(to, "Change")} variant="outline">
+          <ActionForm action={switchPlan.bind(null, to, null)} submitLabel={labelOf(to, "Change")} savedLabel="Scheduled" variant="outline">
             <p className="text-sm text-muted-foreground">
               Nothing changes until {end}. Then it’s {priceOf(to)} a {to.every}.
               {to.plan !== current.plan && " Teams and automatic texts stop then, and everything you’ve saved stays."}
@@ -176,7 +176,7 @@ const invoiceRow = "flex flex-wrap items-center justify-between gap-3 px-3.5 py-
 
 /** Everything the Stripe customer portal offered, on this site. */
 export function BillingManager({ billing }: { billing: BillingOverview }) {
-  const { scope, subscription, plan, paidBy, paymentMethod, profile, invoices } = billing;
+  const { scope, subscription, plan, paidBy, given, paymentMethod, profile, invoices } = billing;
   const title = plan?.current ? `BlendIQ ${PLANS[plan.current.plan].name}` : planTitle(scope);
   const cash = Boolean(subscription?.cash);
   const { address } = profile;
@@ -187,7 +187,7 @@ export function BillingManager({ billing }: { billing: BillingOverview }) {
       <DashboardSection id="plan" title={title}>
         {subscription
           ? <Plan {...{ scope, subscription, plan, paidBy }} />
-          : <p className="text-sm text-muted-foreground">You don’t have an active subscription.</p>}
+          : <p className="text-sm text-muted-foreground">{given ? "You aren’t paying for a plan, so nothing will be charged." : "You don’t have an active subscription."}</p>}
       </DashboardSection>
 
       <DashboardSection id="payment-method" title="Payment method">

@@ -1,13 +1,12 @@
 "use client";
 
-import { startTransition, useActionState, useOptimistic, useRef, type ReactNode } from "react";
+import { useOptimistic, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, UserRoundPlus } from "lucide-react";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
-import { connectionError } from "@/components/business-dashboard/action-form";
 import { DashboardSection, EmptyState } from "@/components/business-dashboard/dashboard-ui";
+import { useSave } from "@/components/business-dashboard/use-save";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save-button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import type { SalonAccount } from "@/lib/salon/access";
 import { cn, formatRole, formText } from "@/lib/utils";
@@ -68,20 +67,18 @@ function StatusBadge({ status, label = formatRole(status) }: { status: SalonAcco
 function RosterRow({ account }: { account: RosterAccount }) {
   const { id, role, invitation, recordHref } = account;
   const row = useRef<HTMLLIElement>(null);
-  const [result, manage, pending] = useActionState(
-    (_: FormResult, action: RosterAction) => manageSalonAccount(id, action).catch(connectionError), {},
-  );
+  const { stage, result, input: asked, isPending, save, onSettled } = useSave((action: RosterAction) => manageSalonAccount(id, action));
   const [change, showChange] = useOptimistic<RosterAction | null>(null);
   const status = change === "archive" ? "archived" : account.status;
 
   function run(action: RosterAction) {
     // The button that was pressed may be about to go away, so keep the keyboard on this row.
     row.current?.focus({ preventScroll: true });
-    startTransition(() => {
-      showChange(action);
-      manage(action);
-    });
+    save(action, () => showChange(action));
   }
+  const button = (action: RosterAction) => ({
+    stage: asked === action ? stage : "ready", onSettled, disabled: isPending && asked !== action,
+  } as const);
 
   return (
     <li ref={row} tabIndex={-1} className={cn(rowClass, "outline-none")}>
@@ -102,10 +99,10 @@ function RosterRow({ account }: { account: RosterAccount }) {
         )}
         <div className="flex flex-wrap items-start gap-3">
           {status === "pending" && (
-            <Button variant="outline" disabled={pending} onClick={() => run("resend")}>Resend link</Button>
+            <SaveButton {...button("resend")} onClick={() => run("resend")} savedLabel="Sent" variant="outline">Resend link</SaveButton>
           )}
           {status === "archived" ? (
-            <Button variant="outline" disabled={pending} onClick={() => run("restore")}>Restore access</Button>
+            <SaveButton {...button("restore")} onClick={() => run("restore")} savedLabel="Restored" variant="outline">Restore access</SaveButton>
           ) : (
             <details className="min-w-0 open:w-full">
               <summary className="cursor-pointer py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">Archive</summary>
@@ -114,13 +111,12 @@ function RosterRow({ account }: { account: RosterAccount }) {
                   This blocks salon access and expires setup links. History stays available.
                   {role === "booth_renter" && " Rent payments continue until their contract is ended."}
                 </p>
-                <Button variant="destructive" disabled={pending} onClick={() => run("archive")}>Confirm archive</Button>
+                <SaveButton {...button("archive")} onClick={() => run("archive")} savedLabel="Archived" variant="destructive">Confirm archive</SaveButton>
               </div>
             </details>
           )}
         </div>
-        {!pending && result.error && <p role="alert" className="text-sm font-medium text-destructive">{result.error}</p>}
-        {!pending && result.success && <p role="status" className="text-sm font-medium">{result.success}</p>}
+        {!isPending && result.error && <p className="text-sm font-medium text-destructive">{result.error}</p>}
       </PersonRow>
     </li>
   );
@@ -170,7 +166,7 @@ export function SalonRoster({ accounts, locations = [], locationId, owner }: {
   return (
     <div className="mt-7 grid items-start gap-6 @4xl:grid-cols-[minmax(360px,2fr)_minmax(0,3fr)]">
       {!accounts && <LoadingStatus>Loading the salon roster…</LoadingStatus>}
-      <DashboardSection id="onboarding" title="Add a team member">
+      <DashboardSection id="onboarding" title="Add someone">
         <div inert={!accounts} className={accounts ? undefined : "opacity-60"}>
           <OnboardingForm locations={locations} locationId={locationId} owner={owner} onOptimistic={showPerson} />
         </div>

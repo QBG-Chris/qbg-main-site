@@ -741,6 +741,56 @@ test("a salon that gives someone Plus leaves them free to buy Pro", async () => 
   assert.deepEqual([await payer(pro, "plus"), await payer(pro, "pro"), await payer({ ...pro, status: "canceled" }, "plus")], [undefined, "pro", "plus"]);
 });
 
+test("a plan that wasn't bought here counts as one, for as long as BlendIQ says it does", async () => {
+  const lookUp = async (row, seat = null) => {
+    const { getBillingAccount } = importTS("lib/billing.ts", {
+      "server-only": {}, "@/lib/plan": plans, "@/lib/auth": { getCurrentUser: async () => account.user },
+      "@/app/supabase/server": async () => ({
+        from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }) }),
+        rpc: async () => ({ data: seat && { name: "Studio", ends_at: null, tier: seat } }),
+      }),
+    });
+    return getBillingAccount();
+  };
+  const row = { status: "active", tier: "pro", expires_at: null, stripe_customer_id: null, stripe_subscription_id: null };
+  const later = "2099-01-01T18:00:00+00:00";
+  const givenTo = async (changes, seat) => (await lookUp({ ...row, ...changes }, seat)).given;
+
+  assert.deepEqual(await givenTo(), { plan: "pro", endsAt: null });
+  assert.deepEqual(await givenTo({ expires_at: later }), { plan: "pro", endsAt: later });
+  assert.deepEqual(await givenTo({ tier: "plus" }), { plan: "plus", endsAt: null });
+  assert.deepEqual(await givenTo({ tier: "Tester" }), { plan: "pro", endsAt: null });
+  // They had a card here once, and were given a plan since.
+  assert.deepEqual(await givenTo({ stripe_customer_id: "cus_1" }), { plan: "pro", endsAt: null });
+  for (const none of [{ expires_at: "2020-01-01T00:00:00Z" }, { status: "canceled" }, { tier: "free" }, { stripe_subscription_id: "sub_1" }]) {
+    assert.equal(await givenTo(none), null);
+  }
+  assert.equal((await lookUp(null)).given, null);
+  // A plan that has ended isn't more than what their salon gives them.
+  assert.equal((await lookUp({ ...row, expires_at: "2020-01-01T00:00:00Z" }, "plus")).paidBy.plan, "plus");
+  assert.equal((await lookUp(row, "plus")).paidBy, null);
+
+  assert.equal(plans.describeGiven({ plan: "pro", endsAt: null }), "You have BlendIQ Pro at no cost.");
+  // It's still January 1 in the salon's time zone.
+  assert.equal(plans.describeGiven({ plan: "pro", endsAt: "2027-01-02T02:44:42Z" }), "You have BlendIQ Pro until January 1, 2027, at no cost.");
+});
+
+test("nobody can buy a plan they were given, unless it's going to end", async () => {
+  const services = { prices: { list: priceList }, checkout: { sessions: { create: mock.fn(async () => ({ client_secret: "secret" })) } } };
+  const buy = async (given, plan) => {
+    const response = await billingRoute("checkout", { ...account, customerId: null, given }, services)(post({ plan }));
+    return [response.status, (await response.json()).error];
+  };
+  const nothingToBuy = (plan) => [409, `You have BlendIQ ${plan} at no cost. There’s nothing to buy.`];
+  assert.deepEqual(await buy({ plan: "pro", endsAt: null }, "pro"), nothingToBuy("Pro"));
+  assert.deepEqual(await buy({ plan: "pro", endsAt: null }, "plus"), nothingToBuy("Pro"));
+  assert.deepEqual(await buy({ plan: "plus", endsAt: null }, "plus"), nothingToBuy("Plus"));
+  assert.equal(services.checkout.sessions.create.mock.callCount(), 0);
+  assert.equal((await buy({ plan: "plus", endsAt: null }, "pro"))[0], 200);
+  assert.equal((await buy({ plan: "pro", endsAt: "2099-01-01T00:00:00Z" }, "pro"))[0], 200);
+  assert.equal((await buy(null, "pro"))[0], 200);
+});
+
 test("BlendIQ can say that a team changed, and the daily check needs its secret", async () => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
   let user = account.user;
@@ -1074,7 +1124,9 @@ test("salon invitations omit the password and immediate sign-in validates the ad
   assert.equal(saved[0].activated_at, null);
   assert.equal(saved[0].location_id, location);
   assert.deepEqual(invitePending.mock.calls[0].arguments, ["qbg", "salon-id"]);
-  assert.match(invitation.error, /Resend link/);
+  // The account is there, so there's only the email to send again.
+  assert.match(invitation.warning, /Resend link/);
+  assert.deepEqual([invitation.saved, invitation.error], [true, undefined]);
 
   form.set("method", "password");
   form.set("password", "lowercase123");
@@ -2121,16 +2173,16 @@ test("terms that share or cost more are emailed to accept, not reported as chang
   };
   const { changeTerms, emailInvitation } = organizationActions(() => Response.json(outcome), people);
   const change = (member = "member-1") => changeTerms("salon-1", member, {}, formOf(commission));
-  assert.match((await change()).success, /Saved/);
+  assert.match((await change()).success, /updated/);
   assert.equal(emailInvitation.mock.callCount(), 0);
 
   outcome = "asked";
   assert.match((await change()).success, /have to accept this first.* We’ve emailed them/);
   assert.deepEqual(emailInvitation.mock.calls[0].arguments, [offer, { sender: account.user, organizationName: "Salon", isMember: true }]);
   emailInvitation.mock.mockImplementation(async () => "sender");
-  assert.match((await change()).error, /have to accept this first.*limit of 20.* Let them know/);
+  assert.match((await change()).warning, /have to accept this first.*limit of 20.* Let them know/);
   // Without an address to write to, the offer still stands.
-  assert.match((await change("member-2")).error, /couldn’t be sent\. Let them know/);
+  assert.match((await change("member-2")).warning, /couldn’t be sent\. Let them know/);
   assert.equal(emailInvitation.mock.callCount(), 2);
 });
 
@@ -2144,11 +2196,12 @@ test("a saved invitation says whether it was emailed, and why not", async () => 
   ]);
   for (const [result, reason] of [["recipient", /3 invitation emails/], ["sender", /limit of 20/], ["failed", /couldn’t be sent/]]) {
     emailInvitation.mock.mockImplementation(async () => result);
-    const { success, error } = await invite();
-    assert.equal(success, undefined);
-    assert.match(error, /invitation is saved, but/);
-    assert.match(error, reason);
-    assert.match(error, /Let them know/);
+    const { success, error, warning, saved } = await invite();
+    // Not an error, as trying again wouldn't help and the invitation is there.
+    assert.deepEqual([success, error, saved], [undefined, undefined, true]);
+    assert.match(warning, /invitation is saved, but/);
+    assert.match(warning, reason);
+    assert.match(warning, /Let them know/);
   }
   assert.equal(calls.length, 4);
 });
@@ -2614,24 +2667,104 @@ test("services, stock, commission and rent are checked before they're saved", as
   assert.equal(calls.at(-1)[0], "close_team");
 });
 
-function accountMenu({ memberships = [], business = null, salon = null, invitations = [], locations = [], ...overrides } = {}) {
-  const { managesPeople } = importTS("lib/organization-roles.ts", { "@/lib/utils": { formatRole: String } });
+const formResult = importTS("lib/form-result.ts");
+
+test("a toast says how an action went, a few at a time", () => {
+  const { announce, showToast, dismissToast, toastStore } = importTS("lib/toasts.ts", { "@/lib/form-result": formResult });
+  const seen = () => toastStore.read().map(({ tone, message }) => [tone, message]);
+  const changed = mock.fn();
+  const stop = toastStore.subscribe(changed);
+
+  // Its id lets the control that asked take it away when it tries again.
+  assert.equal(announce({ success: "Location saved." }), toastStore.read()[0].id);
+  announce({ warning: "The invitation is saved, but the email couldn’t be sent.", saved: true });
+  announce({ error: "Enter a name." });
+  assert.deepEqual(seen(), [
+    ["success", "Location saved."], ["warning", "The invitation is saved, but the email couldn’t be sent."], ["error", "Enter a name."],
+  ]);
+  // Nothing to say.
+  assert.equal(announce({}), undefined);
+  assert.equal(changed.mock.callCount(), 3);
+
+  // Trying again and getting the same answer doesn't stack up, but shows again.
+  const before = toastStore.read().at(-1).id;
+  showToast("Enter a name.", "error");
+  assert.equal(seen().length, 3);
+  assert.notEqual(toastStore.read().at(-1).id, before);
+  showToast("Rent marked as paid.", "success");
+  assert.deepEqual(seen().map(([tone]) => tone), ["warning", "error", "success"]);
+
+  dismissToast(toastStore.read()[0].id);
+  assert.deepEqual(seen().map(([tone]) => tone), ["error", "success"]);
+  stop();
+  showToast("Later.", "success");
+  assert.equal(changed.mock.callCount(), 6);
+});
+
+test("only a change that was made counts as saved", () => {
+  const { wasSaved } = formResult;
+  assert.deepEqual([{ success: "Saved." }, { warning: "But…", saved: true }].map(wasSaved), [true, true]);
+  assert.deepEqual([{}, { error: "No." }, { warning: "We couldn’t confirm this was saved." }].map(wasSaved), [false, false, false]);
+
+  const { connectionError } = importTS("components/business-dashboard/use-save.ts", {
+    "next/navigation": { unstable_rethrow(error) { if (error.digest) throw error; } },
+    "@/lib/form-result": formResult, "@/lib/toasts": {}, "@/components/ui/save-button": {},
+  });
+  // It may have been saved, so it mustn't offer to do it again.
+  const unanswered = connectionError(new Error("Failed to fetch"));
+  assert.match(unanswered.warning, /couldn’t confirm/);
+  assert.deepEqual([unanswered.error, wasSaved(unanswered)], [undefined, false]);
+  assert.throws(() => connectionError(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/account;307;" })), /NEXT_REDIRECT/);
+});
+
+test("a save button's drops always have a shape, and settle as a check or an exclamation mark", () => {
+  // Remembers every number that a shape was drawn with.
+  class Path2D {
+    numbers = [];
+    static {
+      for (const name of ["moveTo", "lineTo", "arc", "quadraticCurveTo", "bezierCurveTo", "closePath"])
+        this.prototype[name] = function (...numbers) { this.numbers.push(...numbers); };
+    }
+  }
+  globalThis.Path2D = Path2D;
+  try {
+    const motion = importTS("lib/save-button-motion.ts");
+    const check = (mark, when) => {
+      assert.ok(mark.path.numbers.length > 0 && mark.path.numbers.every(Number.isFinite), when);
+      assert.ok([mark.first.x, mark.first.y, mark.second.x, mark.second.y, mark.angle, mark.distance].every(Number.isFinite), when);
+    };
+    const settled = { savedMark: new Set(), failedMark: new Set() };
+    for (let answered = 0; answered <= 2400; answered += 37) {
+      const from = motion.stirringMark(answered, { labelWidth: 90 });
+      check(from, `stirring at ${answered}`);
+      check(motion.stirringMark(answered, { again: true }), `again at ${answered}`);
+      for (const name of ["savedMark", "failedMark"]) {
+        for (let time = 0; time <= 700; time += 13) check(motion[name](time, from), `${name} at ${time}, answered at ${answered}`);
+        settled[name].add(JSON.stringify(motion[name](9999, from).path.numbers.map((number) => Math.round(number * 100) / 100 + 0)));
+      }
+    }
+    // The check is the same wherever the drops were. The exclamation mark may be drawn from either drop.
+    assert.equal(settled.savedMark.size, 1);
+    assert.ok(settled.failedMark.size <= 4, `${settled.failedMark.size} exclamation marks`);
+    // Upright, with the bar above the dot.
+    const mark = motion.failedMark(9999, motion.stirringMark(500));
+    const [top, bottom] = [mark.first.y, mark.second.y].sort((a, b) => a - b);
+    assert.ok(Math.abs(mark.first.x) < 0.01 && Math.abs(mark.second.x) < 0.01 && top < 0 && bottom > 0);
+    // They come in from outside the label.
+    assert.ok(Math.abs(motion.stirringMark(0, { labelWidth: 90 }).second.x) > 45);
+  } finally {
+    delete globalThis.Path2D;
+  }
+});
+
+function accountMenu({ teams = [], business = null, salon = null, invitations = [], ...overrides } = {}) {
   const { getAccountMenu } = importTS("lib/account-menu.ts", {
     "server-only": {},
-    "@/lib/business-dashboard": {
-      BUSINESS_DASHBOARD_PATH: "/account/dashboard",
-      getBusinessDashboardMembership: async () => business,
-      getBusinessDashboardContext: async () => ({ membership: business }),
-    },
-    "@/lib/business-locations": {
-      getLocationNames: overrides.getLocationNames ?? (async () => locations),
-      locationPath: (id) => `/account/dashboard/locations/${id}`,
-    },
-    "@/lib/organization-roles": { managesPeople },
+    "@/lib/business-dashboard": { getBusinessDashboardMembership: async () => business },
+    "@/lib/business-locations": { LOCATIONS_PATH: "/account/dashboard/locations" },
     "@/lib/organizations": {
       getMyInvitations: overrides.getMyInvitations ?? (async () => invitations),
-      getMyMemberships: async () => memberships,
-      organizationPath: (id) => `/account/organizations/${id}`,
+      getMyTeam: overrides.getMyTeam ?? (async () => ({ teams, invitations })),
     },
     "@/lib/salon/access": {
       managesSalon: (role) => role === "owner" || role === "admin",
@@ -2639,36 +2772,44 @@ function accountMenu({ memberships = [], business = null, salon = null, invitati
       PORTAL_PATH: "/account/salon",
       ROSTER_PATH: "/account/dashboard/salon",
     },
+    "@/lib/salon-sections": salonSections,
   });
   return getAccountMenu(account.user);
 }
-const menuPages = (groups) => groups.flatMap(({ links }) => links.map(({ href }) => href));
-const everyone = ["/account", "/account/billing"];
+const menuOf = (groups) => groups.map(({ label, links }) => [label, links.map((link) => link.label)]);
+const everyone = [undefined, ["Account", "BlendIQ plan"]];
+const allSections = ["Overview", "Team", "Calendar", "Clients", "Services", "Messaging", "Inventory", "Finances", "Billing", "Settings"];
 
-test("the account menu only offers the areas that a person's roles open", async () => {
-  const locations = [{ id: "loc-1", name: "QBG Salon", kind: "salon" }, { id: "loc-2", name: "Studio", kind: "other" }];
-  const qbg = (role) => ({ organizationId: "qbg", organizationName: "QBG", role });
-  assert.deepEqual(menuPages(await accountMenu()), everyone);
+test("one account menu has every page that a person's roles open", async () => {
+  const qbg = (role, terms) => ({ business: { organizationId: "qbg", role }, teams: [{ organization_id: "qbg", name: "Quantum Beauty Group", role, ...terms }] });
+  assert.deepEqual(menuOf(await accountMenu()), [everyone]);
 
-  const owner = await accountMenu({ business: qbg("owner"), memberships: [qbg("owner")], locations });
-  assert.deepEqual(menuPages(owner), [
-    ...everyone, "/account/dashboard", "/account/dashboard/salon", "/account/organizations/qbg",
-    "/account/dashboard/locations/loc-1", "/account/dashboard/locations/loc-2",
+  const owner = await accountMenu(qbg("owner"));
+  assert.deepEqual(menuOf(owner), [everyone, ["Business", ["Overview", "Locations", "Team", "Salon onboarding", ...allSections.slice(2)]]]);
+  const hrefs = owner.flatMap(({ links }) => links.map(({ href }) => href));
+  assert.equal(new Set(hrefs).size, hrefs.length);
+  assert.deepEqual(hrefs.slice(2, 6), ["/account/organizations/qbg/overview", "/account/dashboard/locations", "/account/organizations/qbg", "/account/dashboard/salon"]);
+  assert.deepEqual(owner[1].links.filter(({ divided }) => divided).map(({ label }) => label), ["Services", "Finances"]);
+
+  // Only owners can open locations.
+  assert.deepEqual(menuOf(await accountMenu(qbg("admin"))), [everyone, ["Business", ["Overview", "Team", "Salon onboarding", ...allSections.slice(2)]]]);
+  assert.deepEqual(menuOf(await accountMenu(qbg("member"))), [everyone, ["Business", ["Team", "Calendar"]]]);
+
+  assert.deepEqual(menuOf(await accountMenu({ salon: { role: "stylist" } })), [everyone, ["Salon", ["Salon portal"]]]);
+  assert.deepEqual(menuOf(await accountMenu({ salon: { role: "booth_renter" } })), [everyone, ["Salon", ["Salon portal", "Booth rent billing"]]]);
+
+  // Everyone can open the salons they're in, and two may have the same name.
+  const teams = [
+    { organization_id: "a", name: "Bloom", role: "admin" },
+    { organization_id: "b", name: "Bloom", role: "stylist", employment_type: "commission" },
+    { organization_id: "c", name: null, role: "booth_renter" },
+  ];
+  const several = await accountMenu({ teams });
+  assert.deepEqual(menuOf(several), [
+    everyone, ["Bloom", allSections], ["Bloom", ["Team", "Calendar", "Services", "Inventory", "Finances"]], ["Organization", ["Team", "Calendar", "Finances"]],
   ]);
-  // Only owners can open locations, so nobody else learns their names.
-  assert.deepEqual(menuPages(await accountMenu({ business: qbg("admin"), memberships: [qbg("admin")], locations })), [
-    ...everyone, "/account/dashboard", "/account/dashboard/salon", "/account/organizations/qbg",
-  ]);
-  assert.deepEqual(menuPages(await accountMenu({ business: qbg("member"), memberships: [qbg("member")], locations })),
-    [...everyone, "/account/dashboard", "/account/organizations/qbg"]);
-
-  assert.deepEqual(menuPages(await accountMenu({ salon: { role: "stylist" } })), [...everyone, "/account/salon"]);
-  assert.deepEqual(menuPages(await accountMenu({ salon: { role: "booth_renter" } })),
-    [...everyone, "/account/salon", "/account/salon/billing"]);
-
-  const teams = [{ organizationId: "a", organizationName: "A", role: "admin" }, { organizationId: "b", organizationName: "B", role: "stylist" }];
-  // Everyone can open the salons they're in, if only to see their terms and leave.
-  assert.deepEqual(menuPages(await accountMenu({ memberships: teams })), [...everyone, "/account/organizations/a", "/account/organizations/b"]);
+  assert.equal(new Set(several.map(({ id }) => id)).size, 4);
+  assert.ok(several.slice(2).every(({ links }) => links.every(({ divided }) => !divided)));
 });
 
 test("the account menu counts invitations and leaves out what it can't load", async () => {
@@ -2677,12 +2818,37 @@ test("the account menu counts invitations and leaves out what it can't load", as
 
   const logged = mock.method(console, "error", () => {});
   const down = async () => { throw new Error("Database down"); };
-  const groups = await accountMenu({
-    business: { organizationId: "qbg", role: "owner" }, getMyInvitations: down, getLocationNames: down,
-  });
-  assert.deepEqual(groups.map(({ label }) => label), ["Account", "Business"]);
+  const groups = await accountMenu({ business: { organizationId: "qbg", role: "owner" }, getMyInvitations: down, getMyTeam: down });
+  assert.deepEqual(menuOf(groups), [everyone, ["Business", ["Locations", "Salon onboarding"]]]);
   assert.equal(groups[0].links[0].waiting, undefined);
   assert.equal(logged.mock.callCount(), 2);
+});
+
+test("every page in the account menu exists, with the menu's words as its heading", async () => {
+  const groups = await accountMenu({
+    business: { organizationId: "qbg", role: "owner" }, teams: [{ organization_id: "qbg", name: "QBG", role: "owner" }], salon: { role: "booth_renter" },
+  });
+  const folders = { "/account": "(overview)", "/account/salon": "(portal)", "/account/organizations/qbg": "(team)", "/account/organizations/qbg/clients": "(list)", "/account/dashboard/locations": "(list)" };
+  for (const { href, label } of groups.flatMap(({ links }) => links)) {
+    const folder = `app${href.replace("/qbg", "/[organizationId]")}/${folders[href] ?? ""}`;
+    assert.ok(fs.existsSync(new URL(`../${folder}/page.tsx`, import.meta.url)), folder);
+    const layout = fs.readFileSync(new URL(`../${folder}/layout.tsx`, import.meta.url), "utf8");
+    // A salon's sections take their heading from the same list as the menu.
+    const section = salonSections.SALON_SECTIONS.find((one) => one.label === label && href.startsWith("/account/organizations/"));
+    assert.match(layout, new RegExp(section ? `section="${section.id}"` : `title="${label}"`), folder);
+  }
+});
+
+test("the old business dashboard address leads to the overview, or to the team for people without one", async () => {
+  const open = (role) => importTS("app/account/dashboard/page.tsx", {
+    "next/navigation": { redirect: (path) => { throw new Error(`Redirected to ${path}`); } },
+    "@/lib/business-dashboard": { requireBusinessDashboardAccess: async () => ({ membership: { organizationId: "qbg", role } }) },
+    "@/lib/organization-roles": { managesPeople: (mine) => mine === "owner" || mine === "admin" },
+    "@/lib/salon-sections": salonSections,
+  }).default();
+  await assert.rejects(open("owner"), /Redirected to \/account\/organizations\/qbg\/overview$/);
+  await assert.rejects(open("admin"), /Redirected to \/account\/organizations\/qbg\/overview$/);
+  await assert.rejects(open("member"), /Redirected to \/account\/organizations\/qbg$/);
 });
 
 test("reset callback exchanges a PKCE code once, persists cookies and removes the code from the URL", async () => {

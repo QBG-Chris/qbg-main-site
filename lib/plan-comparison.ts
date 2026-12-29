@@ -58,7 +58,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
       },
       {
         name: "Booking page looks",
-        detail: "Complete styles, with their own fonts, shapes and background. Each comes in light and dark.",
+        detail: "Complete styles, with their own fonts, shapes and background. Each comes in your own theme and colors.",
         values: ["2", "All 6", "All 6"],
       },
       {
@@ -80,7 +80,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
     rows: [
       {
         name: "Confirmations and changes",
-        detail: "Email from BlendIQ or text from your own phone, already written for you. With Pro, BlendIQ texts them itself.",
+        detail: "Automatically Email from BlendIQ or let it form a text for you to send yourself. With Pro, BlendIQ texts them itself.",
         values: ["You send", "You send", "Automatic"],
       },
       {

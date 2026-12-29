@@ -5,7 +5,7 @@ export default async function AccountOverviewLayout({ children }: { children: Re
   const user = await requireUser("/account");
   return (
     <>
-      <PageHeader eyebrow="Your QBG account" title="Account">
+      <PageHeader eyebrow="Quantum Beauty Group" title="Account">
         <p className="mt-2 wrap-anywhere text-muted-foreground">
           Signed in as <span className="font-medium text-foreground">{getDisplayName(user)}</span>
           {user.email && (

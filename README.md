@@ -31,7 +31,9 @@ BlendIQ unlocks a plan from that row: `tier` is `plus` or `pro`, `status` is
 `active`, and `expires_at` is empty or in the future. Beta and gifted plans set
 `expires_at`. Checkout clears it, because a paid plan ends through its Stripe
 status. The database decides which plan counts, for the app and the booking site too
-(BlendIQ's `20261228180000_plans.sql`). The app shows the prices in
+(BlendIQ's `20261228180000_plans.sql`). `getBillingAccount` in `lib/billing.ts` follows the
+same rule, so someone given a plan sees it here and can't buy it again, though Stripe
+doesn't know them. The app shows the prices in
 `blend_iq/lib/src/widgets/subscription_gate.dart` and `membershipCents` in
 `blend_iq/lib/src/services/subscription_service.dart`, so change them there too.
 
@@ -121,7 +123,35 @@ itself.
 Password reset and salon setup come before signing in, so they are in
 `app/(account-access)` to keep their addresses without the menu.
 
-## Organizations and the business dashboard
+### The account menu
+
+`lib/account-menu.ts` has every account page in one side menu. Keep it that way: a page's
+heading uses the same words as its link, and nothing has a second menu of its own.
+
+- **Account** and **BlendIQ plan** are the person's own.
+- **Business** is Quantum Beauty Group's salon. It has the sections every salon has, with
+  **Locations** (owners) and **Salon onboarding** (owners and managers) among them.
+- Each other salon is a group under its own name. With several, one is unfolded at a time.
+- **Salon** has the portal for Quantum Beauty Group's stylists and booth renters.
+
+### Saving, and saying how it went
+
+Every control on the account pages that changes something shows how it went, the way
+BlendIQ does. Use `ActionForm` for a form and `useSave` with a `SaveButton` for anything
+else, and both parts come with it:
+
+- **The button** stirs while it saves, then turns green with a check, or drains and
+  offers to try again. `lib/save-button-motion.ts` is a port of BlendIQ's
+  `save_button_motion.dart`, so change both.
+- **A toast** says what happened, even when the change takes the button off the page or
+  leads to another one (`redirected`).
+
+An action answers with a `FormResult`, which has one message. `success` says what
+changed. `error` means it didn't work and can be tried again. `warning` is for a change
+that was made but needs attention (`saved: true`), such as an invitation whose email
+failed, or one that may or may not have been made. Neither offers to try again.
+
+## Organizations and the business section
 
 Users belong to organizations through the Supabase tables `Organizations` and
 `OrganizationMembers`, which are also BlendIQ's teams. Each membership has a role:
@@ -129,10 +159,9 @@ Users belong to organizations through the Supabase tables `Organizations` and
 `member` is from before teams and can't be given to anyone new. The account page
 lists a user's organizations, their roles, and invitations waiting for them.
 
-### Members and roles
+### Team
 
-The owner and managers of any organization open **Members and roles**, or the
-organization's name under **Your teams**, in the account menu
+The owner and managers of any organization open **Team** in the account menu
 (`/account/organizations/[organizationId]`) to invite people, change their roles
 and remove them. Only the owner can choose managers or hand the organization over.
 
@@ -213,12 +242,12 @@ When a stylist shares their book with someone, the app asks
 `app/api/share-email/route.ts` to email the invitation. It counts toward the same limits
 as team invitations, and needs BlendIQ's `20261228210000_book_sharing.sql`.
 
-### Business dashboard
+### Business section
 
-The business dashboard at `/account/dashboard` is open only to owners, admins,
-and members of the Quantum Beauty Group organization. Everyone else gets a 404,
-including its front desk, stylists and booth renters, and signed-out visitors are
-sent to sign in first. Setup:
+The pages under `/account/dashboard` are open only to the Quantum Beauty Group
+organization: **Locations** to its owners, and **Salon onboarding** to owners and
+admins. Everyone else gets a 404, and signed-out visitors are sent to sign in first.
+`/account/dashboard` itself leads to the organization's overview. Setup:
 
 1. The shared Blend IQ project already has migration
    `supabase/migrations/20261214045111_organization_access.sql`. On a matching
@@ -233,7 +262,7 @@ sent to sign in first. Setup:
    ```
 
    The organization is pinned by id, not by name. If the variable is unset,
-   nobody can open the dashboard.
+   nobody can open these pages.
 
 Access is enforced twice. In the app, every dashboard page, Server Action, and
 Route Handler calls `requireBusinessDashboardAccess()`, and data reads go
@@ -251,10 +280,10 @@ the location, renter, rent, and contract records and the private contract PDF
 bucket. Location records and booth rentals are limited to organization owners
 through application checks and database policies.
 
-In the **Locations** card, choose **Set up QBG Salon** to create the Evansville
-location, or choose **Add a location**. The salon dashboard links to each renter's
+In **Business → Locations** (`/account/dashboard/locations`), choose **Set up QBG Salon**
+to create the Evansville location, or **Add a location**. A salon's page links to each renter's
 contracts and rent payments. Rent is in USD, and uploaded PDFs can be up to
-5 MB. Rent totals use Central Time and roll up to the business dashboard.
+5 MB. Rent totals use Central Time. What is outstanding also shows on the overview.
 
 ### Salon onboarding
 

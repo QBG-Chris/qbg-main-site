@@ -1,6 +1,5 @@
-import { requireSection } from "@/lib/organizations";
+import { SectionPage, type SectionLayoutProps } from "@/components/team-workspace/section-page";
 
-export default async function OverviewLayout({ children, params }: { children: React.ReactNode; params: Promise<{ organizationId: string }> }) {
-  await requireSection((await params).organizationId, "overview");
-  return children;
+export default function OverviewLayout(props: SectionLayoutProps) {
+  return <SectionPage section="overview" {...props} />;
 }

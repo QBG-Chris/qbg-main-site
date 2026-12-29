@@ -56,6 +56,8 @@
   --animate-demo-dot: demo-dot 0.8s ease-in-out infinite;
   --animate-demo-hop: demo-hop 0.6s ease-in-out;
   --animate-demo-ring: demo-ring 0.9s ease-in-out 0.45s;
+  --animate-letter-in: letter-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-letter-out: letter-out 0.3s ease-in both;
 }
 
 :root {
@@ -76,6 +78,17 @@
   --accent-foreground: oklch(0.35 0.09 343);
   --destructive: oklch(0.53 0.21 27);
   --success: var(--color-emerald-700);
+  /* How an action went, in toasts and save buttons. The same colors as BlendIQ's qbg_status.dart. */
+  --status-success-soft: #f0fdf4;
+  --status-success-ink: #15803d;
+  --status-success-line: #bbf7d0;
+  --status-warning-soft: #fffbeb;
+  --status-warning-ink: #b45309;
+  --status-warning-line: #fde68a;
+  --status-error-soft: #fef2f2;
+  --status-error-ink: #b91c1c;
+  --status-error-line: #fecaca;
+  --status-edge: rgb(255 255 255 / 50%);
   --border: oklch(0.89 0.025 340);
   --input: oklch(0.63 0.025 340);
   --ring: oklch(0.62 0.2 350);
@@ -107,6 +120,16 @@
   --accent-foreground: oklch(0.965 0.002 286);
   --destructive: oklch(0.7 0.19 22);
   --success: var(--color-emerald-400);
+  --status-success-soft: #052e16;
+  --status-success-ink: #86efac;
+  --status-success-line: #166534;
+  --status-warning-soft: #451a03;
+  --status-warning-ink: #fcd34d;
+  --status-warning-line: #92400e;
+  --status-error-soft: #450a0a;
+  --status-error-ink: #fca5a5;
+  --status-error-line: #991b1b;
+  --status-edge: rgb(255 255 255 / 36%);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 42%);
   --ring: oklch(0.72 0.17 352);
@@ -255,6 +278,14 @@
 @keyframes qbg-rise {
   from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: none; }
+}
+
+/* The letters of a word that takes another's place. */
+@keyframes letter-in {
+  from { opacity: 0; translate: 0 0.55em; filter: blur(0.18em); }
+}
+@keyframes letter-out {
+  to { opacity: 0; translate: 0 -0.4em; filter: blur(0.14em); }
 }
 
 @keyframes blendiq-grow {
