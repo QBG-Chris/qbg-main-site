@@ -2,7 +2,7 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { getBusinessDashboardMembership } from "@/lib/business-dashboard";
 import { LOCATIONS_PATH } from "@/lib/business-locations";
-import { getMyInvitations, getMyTeam, type MyPlace } from "@/lib/organizations";
+import { getMyTeam, type MyPlace } from "@/lib/organizations";
 import { managesSalon, mySalonAccount, PORTAL_PATH, ROSTER_PATH } from "@/lib/salon/access";
 import { canOpen, SALON_SECTIONS, sectionPath, type SalonSection } from "@/lib/salon-sections";
 
@@ -49,10 +49,9 @@ function sectionLinks(place: MyPlace): AccountMenuLink[] {
  * and action checks access itself, so keep the conditions here the same as theirs.
  */
 export async function getAccountMenu(user: User): Promise<AccountMenuGroup[]> {
-  const [team, business, invitations, salon] = await Promise.all([
+  const [team, business, salon] = await Promise.all([
     optional("salons", getMyTeam()),
     optional("the business", getBusinessDashboardMembership()),
-    optional("invitations", getMyInvitations()),
     optional("salon access", mySalonAccount(user.id)),
   ]);
   const places = team?.teams ?? [];
@@ -60,7 +59,7 @@ export async function getAccountMenu(user: User): Promise<AccountMenuGroup[]> {
   const groups: AccountMenuGroup[] = [{
     id: "account",
     links: [
-      { href: "/account", label: "Account", icon: "account", waiting: invitations?.length },
+      { href: "/account", label: "Account", icon: "account", waiting: team ? team.invitations.length + (team.handovers?.length ?? 0) : undefined },
       { href: "/account/billing", label: "BlendIQ plan", icon: "plan" },
     ],
   }];

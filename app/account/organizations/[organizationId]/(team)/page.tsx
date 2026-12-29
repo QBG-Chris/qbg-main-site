@@ -19,6 +19,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ o
   return (
     <OrganizationMembers
       {...people}
+      place={place}
       plan={plan}
       viewer={{ userId: user.id, role: place.role }}
       organizationId={organizationId}

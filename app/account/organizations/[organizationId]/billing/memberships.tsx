@@ -51,7 +51,7 @@ export function Memberships({ members, viewer, organizationId, plan, paying }: {
                     <p className="text-sm text-muted-foreground">
                       {member.billing === "organization"
                         ? "You need a Pro plan of your own first. The team’s pages only open for people who have Pro."
-                        : `This adds ${mine} a ${every} to the salon’s bill, and counts toward its team discount. Your own plan stops renewing once the salon pays.`}
+                        : `This adds ${mine} a ${every} to the salon’s bill, and counts toward its team discount. If you pay for a plan yourself, it ends once the salon pays, and we refund the time you haven’t used.`}
                     </p>
                   </ActionForm>
                 </Panel>
@@ -66,7 +66,7 @@ export function Memberships({ members, viewer, organizationId, plan, paying }: {
                     <p className="text-sm text-muted-foreground">
                       {terms.billing === "organization"
                         ? "They have to accept it first. Until then, the salon keeps paying."
-                        : `This adds ${mine} a ${every} to the salon’s bill. A plan they pay for themselves stops renewing once the salon pays.`}
+                        : `This adds ${mine} a ${every} to the salon’s bill. If they pay for a plan themselves, it ends once the salon pays, and we refund the time they haven’t used.`}
                     </p>
                   </ActionForm>
                 </Panel>

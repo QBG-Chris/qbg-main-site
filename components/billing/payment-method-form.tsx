@@ -8,6 +8,7 @@ import {
 } from "@/components/billing/form-parts";
 import { useStripeForm } from "@/components/billing/use-stripe-form";
 import { Button } from "@/components/ui/button";
+import type { FormResult } from "@/lib/form-result";
 import type { BillingScope } from "@/lib/self-service-billing";
 import { announce } from "@/lib/toasts";
 
@@ -49,8 +50,14 @@ function SetupStep({ submitLabel, onSaved, onCancel }: {
   );
 }
 
-/** `automatic` also moves cash rent to card payments. Tell the renter what they will be charged beside it. */
-export function PaymentMethodForm({ scope, replacing, automatic = false }: { scope: BillingScope; replacing: boolean; automatic?: boolean }) {
+/** A button that opens a form for a card or bank account, in place. `finish` gets the finished setup's id. */
+export function CardSetup({ start, finish, openLabel, submitLabel, variant = "outline" }: {
+  start: () => Promise<{ clientSecret?: string; error?: string }>;
+  finish: (setupIntentId: string) => Promise<FormResult>;
+  openLabel: string;
+  submitLabel: string;
+  variant?: "default" | "outline";
+}) {
   const { stripe, failed, appearance } = useStripeForm();
   const [clientSecret, setClientSecret] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -59,7 +66,7 @@ export function PaymentMethodForm({ scope, replacing, automatic = false }: { sco
   async function open() {
     setBusy(true);
     clear();
-    const setup = await startCardUpdate(scope).catch(() => ({
+    const setup = await start().catch(() => ({
       clientSecret: undefined, error: "We couldn’t connect to billing. Please try again.",
     }));
     setClientSecret(setup.clientSecret);
@@ -68,9 +75,9 @@ export function PaymentMethodForm({ scope, replacing, automatic = false }: { sco
   }
 
   // A setup can only be confirmed once, so any retry starts from a new one.
-  async function finish(setupIntentId: string) {
-    const saved = await finishCardUpdate(scope, setupIntentId, automatic).catch(() => ({
-      warning: "We couldn’t confirm your new payment method. Refresh this page to check it.", error: undefined,
+  async function save(setupIntentId: string) {
+    const saved: FormResult = await finish(setupIntentId).catch(() => ({
+      warning: "We couldn’t confirm your new payment method. Refresh this page to check it.",
     }));
     setClientSecret(undefined);
     if (saved.error) fail(saved.error);
@@ -82,17 +89,27 @@ export function PaymentMethodForm({ scope, replacing, automatic = false }: { sco
     return (
       <InlinePanel label="New payment method">
         <Elements stripe={stripe} options={{ clientSecret, appearance }}>
-          <SetupStep submitLabel={automatic ? "Turn on card payments" : "Save payment method"} onSaved={finish} onCancel={() => setClientSecret(undefined)} />
+          <SetupStep submitLabel={submitLabel} onSaved={save} onCancel={() => setClientSecret(undefined)} />
         </Elements>
       </InlinePanel>
     );
   }
   return (
     <div className="space-y-3">
-      <Button variant="outline" disabled={busy} onClick={open}>
-        {busy ? "Opening…" : automatic ? "Pay by card instead" : replacing ? "Update payment method" : "Add payment method"}
-      </Button>
+      <Button variant={variant} disabled={busy} onClick={open}>{busy ? "Opening…" : openLabel}</Button>
       <FormError>{error}</FormError>
     </div>
+  );
+}
+
+/** `automatic` also moves cash rent to card payments. Tell the renter what they will be charged beside it. */
+export function PaymentMethodForm({ scope, replacing, automatic = false }: { scope: BillingScope; replacing: boolean; automatic?: boolean }) {
+  return (
+    <CardSetup
+      start={() => startCardUpdate(scope)}
+      finish={(setupIntentId) => finishCardUpdate(scope, setupIntentId, automatic)}
+      openLabel={automatic ? "Pay by card instead" : replacing ? "Update payment method" : "Add payment method"}
+      submitLabel={automatic ? "Turn on card payments" : "Save payment method"}
+    />
   );
 }

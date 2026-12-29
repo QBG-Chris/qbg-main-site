@@ -53,19 +53,21 @@ function Choices<T extends string>({ name, legend, options, value, label, detail
  * The three things the salon chooses for someone, and what they do to its bill before anything is sent.
  * Everyone on a team has Pro, so that isn't one of them.
  */
-export function TermsFields({ roles, initial, cost, current }: {
+export function TermsFields({ roles, initial, cost, current, adding = 1 }: {
   roles: readonly TermRole[];
   initial: TeamTerms;
   cost: SalonCost;
   /** Set for someone who's already on the team. `hasSeat` is whether the salon pays for them now. */
   current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; hasSeat: boolean };
+  /** How many people are being invited on these terms. */
+  adding?: number;
 }) {
   const [terms, setTerms] = useState(() => withRules(initial));
   const choose = (change: Partial<TeamTerms>) => setTerms((now) => withRules({ ...now, ...change }));
   const locked = terms.employment_type === "commission";
   const pays = terms.billing === "organization";
   const { people, every, isPaying } = cost;
-  const added = Number(pays) - Number(current?.hasSeat ?? false);
+  const added = Number(pays) * adding - Number(current?.hasSeat ?? false);
   const [before, after] = people === undefined ? [] : [teamCents(people, every), teamCents(people + added, every)];
   const [discount, newDiscount] = [teamDiscount(people ?? 0), teamDiscount((people ?? 0) + added)];
   // The database decides. This only says what to expect.
@@ -109,12 +111,13 @@ export function TermsFields({ roles, initial, cost, current }: {
               {newDiscount === discount
                 ? `The team discount stays at ${discount}%, off the salon’s whole bill.`
                 : `The team discount goes from ${discount}% to ${newDiscount}%, off the salon’s whole bill.`}
+              {adding > 1 && ` That’s once all ${adding} have accepted.`}
             </p>
           </>
         )}
         {!pays && (
           <p className="text-muted-foreground">
-            They pay {monthlyPrice("pro")} a month themselves, unless they already have Pro. The team’s pages open for them once it has started.
+            {adding > 1 ? "Each pays" : "They pay"} {monthlyPrice("pro")} a month themselves, unless they already have Pro. The team’s pages open for them once it has started.
           </p>
         )}
         {added > 0 && !isPaying && (

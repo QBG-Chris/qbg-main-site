@@ -3,21 +3,22 @@ import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
 import { Editor } from "@/components/business-dashboard/record-fields";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
+import { InviteFields } from "@/components/team-workspace/invite-fields";
+import { NeedsPro } from "@/components/team-workspace/needs-pro";
 import { TermsFields } from "@/components/team-workspace/terms-fields";
 import { Panel, Panels } from "@/components/team-workspace/workspace-ui";
 import { assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
-  isPaying, offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
+  isPaying, offerTo, organizationPath, type MyPlace, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
 } from "@/lib/organizations";
-import { countPeople, formatCents, teamCents } from "@/lib/plan";
+import { countPeople, describeUnpaid, formatCents, teamCents } from "@/lib/plan";
 import { ROSTER_PATH } from "@/lib/salon/access";
 import {
   hasSeat, leavingNote, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
 } from "@/lib/team-terms";
 import { cn } from "@/lib/utils";
-import { changeTerms, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
+import { changeTerms, handOver, invitePeople, removeMember, withdrawHandover, withdrawInvitation } from "../actions";
 
 /** What every row needs to know about the page it's on. */
 type Organization = {
@@ -27,6 +28,8 @@ type Organization = {
   qbg: boolean;
   /** Who pays for BlendIQ, or null when that couldn't be loaded. */
   plan: TeamPlan | null;
+  /** For the owner: who they've offered the salon to. */
+  handover?: OrganizationPeople["handover"];
 };
 
 const page = "mt-7 max-w-3xl space-y-6";
@@ -48,7 +51,7 @@ const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => te
   employment_type: role === "booth_renter" ? "booth_renter" : "commission",
 };
 
-function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organization & {
+function MemberRow({ member, offer, organizationId, viewer, qbg, plan, handover }: Organization & {
   member: OrganizationMember;
   /** A role they were offered and haven't accepted yet. */
   offer?: OrganizationInvitation;
@@ -86,6 +89,16 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
         </div>
       )}
 
+      {handover?.user_id === member.user_id && (
+        <div className="space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
+          <p>
+            You’ve offered them the salon. It’s theirs once they accept, which they can do until {lastDay.format(new Date(handover.expires_at))}.
+            Until then, nothing changes.
+          </p>
+          <ActionForm action={withdrawHandover.bind(null, organizationId)} submitLabel="Keep the salon" variant="outline" />
+        </div>
+      )}
+
       {!isViewer && canChangePerson(viewer.role, role) && (
         <Panels>
           <Panel group={id} label={<>Role and plan<span className="sr-only"> for {name}</span></>}>
@@ -99,14 +112,16 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
               />
             </ActionForm>
           </Panel>
-          {viewer.role === "owner" && role === "admin" && (
+          {viewer.role === "owner" && role === "admin" && handover?.user_id !== member.user_id && (
             <Panel group={id} label={<>Hand over<span className="sr-only"> to {name}</span></>}>
               <p className="text-sm text-muted-foreground">
-                {name} becomes the owner and you become a manager. Only they can hand it back.
+                Once {name} accepts, they’re the owner and you’re a manager. Only they can hand it back.
+                {(plan?.salon_pays || plan?.needs_payment) && " They add a card of their own for the salon first, and yours comes off."}
+                {handover && " This replaces the offer you’ve made to someone else."}
                 {member.has_membership === false && " They need to have Pro first."}
                 {qbg && " You’ll lose access to locations, contracts and booth rent on this site."}
               </p>
-              <ActionForm action={handOver.bind(null, organizationId, id)} submitLabel="Hand over ownership" variant="destructive" />
+              <ActionForm action={handOver.bind(null, organizationId, id)} submitLabel="Offer them the salon" savedLabel="Offered" variant="destructive" />
             </Panel>
           )}
           <Panel group={id} label={<>Remove<span className="sr-only"> {name}</span></>}>
@@ -141,8 +156,8 @@ function InvitationRow({ invitation, organizationId, viewer }: Organization & { 
       {/* Only an owner may change an invitation to be a manager. */}
       {assignableRoles(viewer.role).includes(role) && (
         <div className="flex flex-wrap items-start gap-3">
-          <ActionForm action={invitePerson.bind(null, organizationId)} submitLabel="Send again" variant={expired ? "default" : "outline"}>
-            <input type="hidden" name="email" value={email} />
+          <ActionForm action={invitePeople.bind(null, organizationId)} submitLabel="Send again" variant={expired ? "default" : "outline"}>
+            <input type="hidden" name="emails" value={email} />
             {/* The same offer again. One from before there were terms only has a role. */}
             {Object.entries(terms ?? { role, only_role: "yes" }).map(([field, value]) => (
               <input key={field} type="hidden" name={field} value={value} />
@@ -186,45 +201,47 @@ const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: 
 function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
   const {
     salon_pays: pays, ends_at: endsAt, needs_payment: owes, seats = 0, every = "month", discount_percent: percent, cents = 0, invited_cents: invited,
+    grace_ends_at: graceEndsAt, unpaid_people: unpaid = 0, unpaid_until: unpaidUntil,
   } = plan;
+  const warns = owes || unpaid > 0;
   return (
     <div id="plans" className={cn(
       "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl border p-4 text-sm",
-      owes ? "border-destructive/35 bg-destructive/10" : "border-border bg-card",
+      warns ? "border-destructive/35 bg-destructive/10" : "border-border bg-card",
     )}>
-      <p role={owes ? "alert" : undefined} className="min-w-0">
-        {owes ? "The salon’s last payment didn’t go through, so the Pro it pays for is off right now."
+      <p role={warns ? "alert" : undefined} className="min-w-0">
+        {owes && graceEndsAt ? `The salon’s last payment didn’t go through. Everyone keeps Pro until ${planDay.format(new Date(graceEndsAt))}.`
+          : owes ? "The salon’s last payment didn’t go through, so the Pro it pays for is off right now."
+          : unpaid > 0 ? describeUnpaid(unpaid, unpaidUntil)
           : seats === 0 ? "The salon isn’t paying for anyone’s Pro."
           : `${pays ? "The salon pays" : "Once its billing is on, the salon pays"} for ${countPeople(seats)}: ${formatCents(cents)} a ${every}, with ${percent}% off.`}
-        {!owes && pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
+        {!warns && pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
         {!!invited && ` Open invitations would add ${formatCents(invited)}.`}
       </p>
       <Link href={`${organizationPath(organizationId)}/billing`} className="font-medium text-primary hover:underline">
-        {owes ? "Fix the payment" : pays || seats === 0 ? "Open Billing" : "Turn on billing"}
+        {warns ? "Fix the payment" : pays || seats === 0 ? "Open Billing" : "Turn on billing"}
       </Link>
     </div>
   );
 }
 
 /** Who is in the organization, the role each of them has, and the invitations still waiting. */
-export function OrganizationMembers({ members, invitations, ...organization }: Organization & OrganizationPeople) {
+export function OrganizationMembers({ members, invitations, place, ...organization }: Organization & OrganizationPeople & { place: MyPlace }) {
   const { organizationId, viewer, qbg, plan } = organization;
   const waiting = invitations.filter((invitation) => !members.some((member) => offerTo(member, [invitation])));
 
   return (
     <div className={page}>
-      <Editor label="Invite someone">
-        <ActionForm action={invitePerson.bind(null, organizationId)} submitLabel="Send invitation" resetOnSuccess>
-          <label className="block space-y-1.5 text-sm font-medium">
-            <span className="block">Email</span>
-            <Input type="email" name="email" maxLength={254} autoComplete="off" required />
-          </label>
-          <TermsFields roles={termRoles(viewer.role)} initial={STANDARD_TERMS} cost={costOf(plan)} />
-          <p className="text-sm text-muted-foreground">
-            We’ll email them a link to sign in with this address and accept. They can also accept in the BlendIQ app. The invitation is open for 14 days.
-          </p>
-        </ActionForm>
-      </Editor>
+      {place.is_covered === false ? <NeedsPro place={place} what="Inviting people" /> : (
+        <Editor label="Invite people">
+          <ActionForm action={invitePeople.bind(null, organizationId)} submitLabel="Send invitation" resetOnSuccess>
+            <InviteFields roles={termRoles(viewer.role)} cost={costOf(plan)} />
+            <p className="text-sm text-muted-foreground">
+              We’ll email each of them a link to sign in with that address and accept. They can also accept in the BlendIQ app. An invitation is open for 14 days.
+            </p>
+          </ActionForm>
+        </Editor>
+      )}
       {plan && <PlanNote plan={plan} organizationId={organizationId} />}
       {waiting.length > 0 && (
         <DashboardSection id="invitations" title="Invitations" description="People who haven’t joined yet.">

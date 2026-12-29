@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth";
 import Stripe from "stripe";
+import { savePersonalPlan } from "@/lib/personal-plan";
 import { planForLookupKey, PLANS, type PaidPlan } from "@/lib/plan";
 import { createPageMetadata } from "@/lib/seo";
 
@@ -12,6 +13,18 @@ export const metadata = createPageMetadata({
   noIndex: true,
 });
 
+/** Whether the plan is saved. If it isn't yet, the webhook sees to it. */
+async function startPlan(stripe: Stripe, bought: string | Stripe.Subscription, userId: string) {
+  try {
+    const subscription = await stripe.subscriptions.retrieve(typeof bought === "string" ? bought : bought.id);
+    await savePersonalPlan(stripe, subscription, userId);
+    return subscription.status === "active";
+  } catch (error) {
+    console.error("Unable to start a plan that was just bought.", error);
+    return false;
+  }
+}
+
 export default async function SuccessPage({
   searchParams,
 }: {
@@ -19,6 +32,9 @@ export default async function SuccessPage({
 }) {
   const { session_id } = await searchParams;
   let confirmed = false;
+  /** A bank payment can take days, and the plan is on in the meantime. */
+  let processing = false;
+  let started = false;
   let plan: PaidPlan | null = null;
   if (
     typeof session_id === "string" &&
@@ -33,9 +49,13 @@ export default async function SuccessPage({
     confirmed =
       session?.client_reference_id === user.id &&
       session.mode === "subscription" &&
-      session.status === "complete" &&
-      (session.payment_status === "paid" || session.payment_status === "no_payment_required");
-    if (confirmed) plan = planForLookupKey(session?.line_items?.data[0]?.price?.lookup_key);
+      session.status === "complete";
+    if (confirmed && session?.subscription) {
+      processing = session.payment_status === "unpaid";
+      plan = planForLookupKey(session.line_items?.data[0]?.price?.lookup_key);
+      // Stripe's webhook saves the plan as well. Doing it here means it's on by the time they're back in the app.
+      started = await startPlan(stripe, session.subscription, user.id);
+    }
   }
   return (
     <main className="qbg-container qbg-section flex min-h-[70vh] items-center justify-center">
@@ -46,7 +66,8 @@ export default async function SuccessPage({
         </h1>
         <p role="status" className="mt-4 leading-7 text-muted-foreground">
           {confirmed
-            ? "Thanks for subscribing. Your account will update automatically."
+            ? `${processing ? "Your bank payment is on its way, and we’ll email you if it doesn’t go through. " : "Thanks for subscribing. "}${
+                started ? "Your plan is on. Go back to BlendIQ and it’s there." : "Your plan starts in a moment, here and in BlendIQ."}`
             : "Check your account before trying again. If you were charged and your plan is missing, contact support."}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">

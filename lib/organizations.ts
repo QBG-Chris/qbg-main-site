@@ -124,7 +124,12 @@ export type OrganizationInvitation = StoredTerms & {
   expires_at: string;
 };
 
-export type OrganizationPeople = { members: OrganizationMember[]; invitations: OrganizationInvitation[] };
+export type OrganizationPeople = {
+  members: OrganizationMember[];
+  invitations: OrganizationInvitation[];
+  /** For the owner: who they've offered the salon to, and hasn't answered yet. */
+  handover?: { user_id: string; expires_at: string } | null;
+};
 
 /** The role a member was offered and hasn't accepted yet, which is an invitation to their own address. */
 export function offerTo({ email }: OrganizationMember, invitations: OrganizationInvitation[]) {
@@ -145,6 +150,11 @@ export type TeamPlan = {
   salon_pays: boolean;
   ends_at: string | null;
   needs_payment: boolean;
+  /** Until when Pro stays on although the last payment failed. Null once it's off. */
+  grace_ends_at?: string | null;
+  /** People the salon's card couldn't be charged for, and until when they have Pro anyway. */
+  unpaid_people?: number;
+  unpaid_until?: string | null;
   people: number;
   /** Whether the salon pays for the person asking. */
   covers_me?: boolean;
@@ -182,9 +192,19 @@ export type MyInvitation = StoredTerms & {
   invited_by_email: string | null;
 };
 
-/** Every salon the signed-in person is in, and the invitations waiting for them. */
-export const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
-  if (!(await getCurrentUser())) return { teams: [], invitations: [] };
+/** A salon whose owner wants the signed-in person to take it over. */
+export type MyHandover = {
+  organization_id: string;
+  name: string | null;
+  offered_by: string;
+  offered_by_email: string | null;
+  /** The salon is being charged, so accepting it takes a card of their own. */
+  needs_card: boolean;
+};
+
+/** Every salon the signed-in person is in, and what's waiting for their answer. */
+export const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[]; handovers?: MyHandover[] }> => {
+  if (!(await getCurrentUser())) return { teams: [], invitations: [], handovers: [] };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("team_overview");
   if (error) throw new Error("Unable to load your teams and invitations.", { cause: error });
@@ -192,3 +212,7 @@ export const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations
 });
 
 export const getMyInvitations = async () => (await getMyTeam()).invitations;
+export const getMyHandovers = async () => (await getMyTeam()).handovers ?? [];
+
+/** Where someone answers one invitation. Its email leads here. */
+export const invitationPath = (id: string) => `/account/invitations/${id}`;

@@ -45,6 +45,14 @@ export const PLANS = {
 /** The salon that pays for someone's Pro. `endsAt` is set once it has chosen to stop. */
 export type PaidBy = { name: string; endsAt: string | null };
 
+/**
+ * How long a plan stays on after a payment fails, while Stripe tries the card again. The database
+ * decides by the same number, in plan_private.grace.
+ */
+export const GRACE_DAYS = 7;
+export const graceEnd = (failedAt: string | null | undefined) =>
+  failedAt ? new Date(Date.parse(failedAt) + GRACE_DAYS * 24 * 60 * 60 * 1000) : null;
+
 /** Whether a salon leaves someone nothing to buy. Everyone on a team has Pro. */
 export const salonCovers = (paidBy: PaidBy | null | undefined) => Boolean(paidBy && !paidBy.endsAt);
 
@@ -158,3 +166,8 @@ export const describeTeam = (people: number, every: BillingPeriod, percent = tea
   people === 0 ? "" : `${countPeople(people)} at ${priceOf({ plan: "pro", every })}${percent ? `, less ${percent}%` : ""}`;
 
 export const countPeople = (people: number) => (people === 1 ? "1 person" : `${people} people`);
+
+/** People a yearly salon's card was declined for, and what that means. */
+export const describeUnpaid = (people: number, until: string | null | undefined) =>
+  `The salon’s card couldn’t be charged for ${countPeople(people)} who joined. ${until && new Date(until) > new Date()
+    ? `They have Pro until ${givenDay.format(new Date(until))}` : "Their Pro is off until it’s paid"}, and everyone else keeps it.`;

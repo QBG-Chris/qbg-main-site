@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { describeGiven, givenCovers, isBillingPeriod, isPaidPlan, salonCovers } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { getBillingAccount } from "@/lib/billing";
+import { closeCheckouts, currentPlan, personalCustomer, savePersonalPlan } from "@/lib/personal-plan";
 import { SITE_URL } from "@/lib/seo";
 
 const getStripe = () => {
@@ -19,6 +20,9 @@ const REDIRECT_PAYMENT_METHODS: Stripe.Checkout.SessionCreateParams.ExcludedPaym
   "klarna",
 ];
 
+const alreadySubscribed = () =>
+  NextResponse.json({ error: "You already have a subscription. Manage it from your account." }, { status: 409 });
+
 export async function POST(req: Request) {
   try {
     const account = await getBillingAccount();
@@ -29,12 +33,7 @@ export async function POST(req: Request) {
     if (!isPaidPlan(plan) || !isBillingPeriod(every)) {
       return NextResponse.json({ error: "Invalid subscription plan." }, { status: 400 });
     }
-    if (account.hasSubscription) {
-      return NextResponse.json(
-        { error: "You already have a subscription. Manage it from your account." },
-        { status: 409 },
-      );
-    }
+    if (account.hasSubscription) return alreadySubscribed();
     if (salonCovers(account.paidBy)) {
       return NextResponse.json(
         { error: `${account.paidBy!.name} already pays for your BlendIQ Pro.` },
@@ -52,11 +51,22 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "This plan is temporarily unavailable." }, { status: 503 });
     }
 
+    const customer = await personalCustomer(stripe, account.user, account.customerId);
+    // Only one can be paid, so two windows can't each start a plan.
+    await closeCheckouts(stripe, customer);
+    const paid = await currentPlan(stripe, customer);
+    if (paid) {
+      // They paid a moment ago, or Stripe's news of it never arrived.
+      await savePersonalPlan(stripe, paid, account.user.id);
+      return alreadySubscribed();
+    }
+
     const session = await stripe.checkout.sessions.create({
       ui_mode: "custom",
       mode: "subscription",
       client_reference_id: account.user.id,
-      ...(account.customerId ? { customer: account.customerId } : { customer_email: account.user.email }),
+      customer,
+      customer_update: { address: "auto", name: "auto" },
       line_items: [
         {
           price: price.id,
