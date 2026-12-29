@@ -11,6 +11,7 @@ import { describeGiven } from "@/lib/plan";
 import { PORTAL_PATH, type SalonAccount } from "@/lib/salon/access";
 import { sectionPath } from "@/lib/salon-sections";
 import { formatRole } from "@/lib/utils";
+import { HandoverCard, type OfferedSalon } from "./handover-card";
 import { InvitationList } from "./invitation-list";
 
 type Billing = Awaited<ReturnType<typeof getBillingAccount>>;
@@ -36,15 +37,18 @@ function planSummary(billing: Billing | undefined) {
   if (!billing) return "Temporarily unavailable. Please try again later.";
   if (billing.paidBy) return `${billing.paidBy.name} pays for your BlendIQ Pro.`;
   if (billing.given) return describeGiven(billing.given);
-  return billing.customerId ? "Change your plan or card, and see your invoices." : "You’re on BlendIQ Free.";
+  // Someone who only looked at checkout has a customer, and no subscription.
+  return billing.subscriptionId ? "Change your plan or card, and see your invoices." : "You’re on BlendIQ Free.";
 }
 
 /** What needs an answer comes first, then the way into each place this person belongs to. */
-export function AccountCards({ salon, memberships, invitations, billing }: {
+export function AccountCards({ salon, memberships, invitations, handovers = [], billing }: {
   salon: SalonAccount | null;
   memberships: OrganizationMembership[];
   /** Null when they could not be loaded. */
   invitations: MyInvitation[] | null;
+  /** Salons that their owners want this person to take over. */
+  handovers?: OfferedSalon[];
   /** Undefined while loading. Null when billing could not be reached. */
   billing?: Billing;
 }) {
@@ -53,6 +57,7 @@ export function AccountCards({ salon, memberships, invitations, billing }: {
       {invitations
         ? <InvitationList invitations={invitations} />
         : <p role="alert">We couldn’t check for invitations. Refresh to try again.</p>}
+      {handovers.map((offer) => <HandoverCard key={offer.organization_id} offer={offer} />)}
 
       <DashboardSection id="salons" title="Your salons">
         {memberships.length > 0 || salon ? (

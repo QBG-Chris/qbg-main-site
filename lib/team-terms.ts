@@ -136,7 +136,7 @@ export function billingAgreement(
   { billing }: TeamTerms, { hasPlan, salonIsPaying }: { hasPlan: boolean; salonIsPaying: boolean },
 ) {
   if (billing === "organization") {
-    return `The salon pays for your BlendIQ Pro while you’re on the team${salonIsPaying ? "" : ". It starts, and the team’s pages open, once the salon has set up billing"}. It ends when you leave. A plan you pay for yourself won’t renew once the salon’s covers it.`;
+    return `The salon pays for your BlendIQ Pro while you’re on the team${salonIsPaying ? "" : ". It starts, and the team’s pages open, once the salon has set up billing"}. It ends when you leave. If you pay for a plan yourself, that one ends once the salon’s starts, and we refund the time you haven’t used.`;
   }
   return hasPlan
     ? "You pay for your own BlendIQ Pro, and the plan you have now covers it. It stays yours if you leave."

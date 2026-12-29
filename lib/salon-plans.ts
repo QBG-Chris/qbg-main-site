@@ -1,8 +1,10 @@
 import "server-only";
 import Stripe from "stripe";
+import { sendEmailsSoon } from "@/lib/account-emails";
 import { emailHtml } from "@/lib/email-design";
 import { safeName, sendEmail } from "@/lib/mail";
-import { planForLookupKey, PLANS, teamDiscount, type BillingPeriod } from "@/lib/plan";
+import { describeRefund, endPlanNow } from "@/lib/personal-plan";
+import { formatCents, graceEnd, teamDiscount, type BillingPeriod } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { moveAtPeriodEnd } from "@/lib/plan-schedule";
 import { salonService } from "@/lib/salon/access";
@@ -28,10 +30,15 @@ type SalonPlan = {
   current_period_end: string | null;
   is_ending: boolean;
   is_settled: boolean;
+  /** Since when its payment has been failing. The database keeps both of these. */
+  past_due_since: string | null;
+  /** Since when a salon that pays yearly has more people than its card could be charged for. */
+  seats_short_since: string | null;
 };
 
 export type SalonPlanState = {
   name: string | null;
+  owner: { user_id: string; email: string | null } | null;
   /** How many people the salon pays for. */
   people: number;
   plan: SalonPlan | null;
@@ -93,35 +100,31 @@ export async function salonPlanState(organizationId: string): Promise<SalonPlanS
   return data;
 }
 
-/** Stops someone's own plan from renewing, because their salon pays now. They keep what they've paid for. */
+/** Ends someone's own plan, because their salon pays now, and tells them what they got back. */
 async function endOwnPlan(stripe: Stripe, own: SalonPlanState["own_plans"][number], salon: string) {
-  const subscription = await stripe.subscriptions.retrieve(own.subscription_id);
-  if (hasEnded(subscription.status) || isEnding(subscription)) return;
-  // Stripe doesn't end a plan that has a change scheduled.
-  if (subscription.schedule) await stripe.subscriptionSchedules.release(idOf(subscription.schedule));
-  await stripe.subscriptions.update(subscription.id, { cancel_at_period_end: true });
-  if (!own.email) return;
+  const ended = await endPlanNow(stripe, own.subscription_id);
+  if (!ended || !own.email) return;
 
-  const item = subscription.items.data[0];
-  const plan = planForLookupKey(item?.price.lookup_key);
-  const until = item?.current_period_end
-    ? new Date(item.current_period_end * 1000).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "America/Chicago" })
-    : "the end of the period you’ve paid for";
-  const ownPlan = `BlendIQ ${plan ? PLANS[plan].name : "plan"}`;
-  const news = `${salon} now pays for your BlendIQ Pro. Your own ${ownPlan} won’t renew, so you won’t be charged for it again.`;
-  const body = `${news} It ends on ${until}.`;
+  const ownPlan = `BlendIQ ${ended.name}`;
+  const news = `${salon} now pays for your BlendIQ Pro. ${ended.refunded === null
+    ? `Your own ${ownPlan} won’t renew, so you won’t be charged for it again. We’ll be in touch about the time you haven’t used.`
+    : `Your own ${ownPlan} has ended, so you won’t be charged for it again. ${describeRefund(ended.refunded)}`}`.trim();
   const note = "If you leave the team, or the salon stops paying, you can choose a plan of your own again.";
   try {
     await sendEmail({
       to: own.email,
       subject: `${salon} now pays for your BlendIQ`,
-      text: `${body}\n${SITE_URL}/account/billing\n\n${note}`,
+      text: `${news}\n${SITE_URL}/account/billing\n\n${note}`,
       html: emailHtml({
         art: "salon_plan",
         preview: "You won’t be charged for your own plan again.",
         heading: "Your salon pays for BlendIQ now",
         body: news,
-        rows: [["Now", `BlendIQ Pro, paid by ${salon}`], ["Your own", `${ownPlan}, until ${until}`]],
+        rows: [
+          ["Now", `BlendIQ Pro, paid by ${salon}`],
+          ["Your own", `${ownPlan}, ${ended.refunded === null ? "won’t renew" : "ended"}`],
+          ...(ended.refunded ? [["Refund", formatCents(ended.refunded)] as const] : []),
+        ],
         button: "See your billing", href: `${SITE_URL}/account/billing`, note,
       }),
     });
@@ -135,14 +138,16 @@ async function endOwnPlan(stripe: Stripe, own: SalonPlanState["own_plans"][numbe
  * Gives a subscription a seat for each person, and the discount that goes with that many. By the
  * month, the next bill makes up the difference, so nobody waits for a payment to join. A year is too
  * long for that, so it's charged or credited now. If that charge fails, Stripe leaves the plan as it
- * was until the invoice is paid, and the people who had Pro keep it.
+ * was until the invoice is paid, and the people who had Pro keep it. `mayCharge` is false once that
+ * has gone on for a week, so that a card isn't declined every day.
  */
-async function matchTeam(stripe: Stripe, subscription: Stripe.Subscription, people: number) {
+async function matchTeam(stripe: Stripe, subscription: Stripe.Subscription, people: number, mayCharge: boolean) {
   const [item] = subscription.items.data;
   const percent = teamDiscount(people);
   const every = periodOf(subscription);
   // Nothing more is charged on a year that's still owed.
   if (every === "year" && subscription.status !== "active") return subscription;
+  if (every === "year" && people > (item.quantity ?? 0) && !mayCharge) return subscription;
   const change: Stripe.SubscriptionUpdateParams = {};
   if (item.quantity !== people) {
     change.items = [{ id: item.id, quantity: people }];
@@ -188,9 +193,12 @@ async function matchTeam(stripe: Stripe, subscription: Stripe.Subscription, peop
 
 /**
  * Makes a salon's bill match its team, and saves what Stripe says about it. `subscriptionId` is set
- * for a subscription that was just paid for.
+ * for a subscription that was just paid for, or that there's news of. `retry` tries a card again that
+ * has been declined for a week, because someone asked to or it's another card.
  */
-export async function settleSalonPlan(organizationId: string, subscriptionId?: string) {
+export async function settleSalonPlan(
+  organizationId: string, { subscriptionId, retry = false }: { subscriptionId?: string; retry?: boolean } = {},
+) {
   const state = await salonPlanState(organizationId);
   const id = subscriptionId ?? state?.plan?.stripe_subscription_id;
   if (!id) return;
@@ -211,7 +219,8 @@ export async function settleSalonPlan(organizationId: string, subscriptionId?: s
   let problem: unknown;
   if (["active", "past_due", "unpaid", "trialing"].includes(subscription.status) && !subscription.pending_update) {
     try {
-      subscription = await matchTeam(stripe, subscription, state.people);
+      const shortUntil = graceEnd(state.plan?.seats_short_since);
+      subscription = await matchTeam(stripe, subscription, state.people, retry || !shortUntil || shortUntil > new Date());
     } catch (error) {
       // Whether the salon has paid is saved either way. The seats don't match, so it's tried again.
       problem = error;
@@ -262,13 +271,17 @@ export async function settleBehind(organizationId?: string) {
   return failed;
 }
 
-/** After someone joined or left. That's already saved, so a problem here waits for the daily check. */
+/**
+ * After someone joined or left. That's already saved, so a problem here waits for the daily check.
+ * It's also when there's something to tell people.
+ */
 export async function settleAfterChange(organizationId: string) {
   try {
     await settleBehind(organizationId);
   } catch (error) {
     console.error("Unable to update a salon’s bill.", error);
   }
+  sendEmailsSoon();
 }
 
 /** The salon's own Stripe customer, so its card and invoices stay apart from the manager's. */
@@ -335,5 +348,5 @@ export async function finishSalonCheckout(organizationId: string, sessionId: str
   if (session.metadata?.qbg_team !== organizationId || session.status !== "complete" || !session.subscription) {
     throw new Error("This checkout isn’t finished.");
   }
-  await settleSalonPlan(organizationId, idOf(session.subscription));
+  await settleSalonPlan(organizationId, { subscriptionId: idOf(session.subscription) });
 }

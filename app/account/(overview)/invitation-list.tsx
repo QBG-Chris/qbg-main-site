@@ -8,15 +8,18 @@ import { ROLE_TERMS, roleLabel } from "@/lib/organization-roles";
 import type { MyInvitation } from "@/lib/organizations";
 import { agreement, billingAgreement, membershipLabel, placeLabel, termsOf } from "@/lib/team-terms";
 
-function InvitationCard({ invitation }: { invitation: MyInvitation }) {
+/** `leaves` is for a page about only this one, which goes to the salon once it’s answered. */
+export function InvitationCard({ invitation, leaves = false }: { invitation: MyInvitation; leaves?: boolean }) {
   const { invitation_id: id, name, role, current_role: current, invited_by: sender, invited_by_email: address } = invitation;
   const terms = termsOf(invitation);
-  const { stage, result, input: accepts, isPending, save, onSettled } = useSave((accept: boolean) => answerInvitation(id, { role, terms }, accept));
+  const { stage, result, input: accepts, isPending, save, onSettled } = useSave(
+    (accept: boolean) => answerInvitation(id, { role, terms }, accept, leaves), { redirected: "We’ve let the salon know." },
+  );
   const answer = (accept: boolean) => ({
     stage: accepts === accept ? stage : "ready", onSettled, onClick: () => save(accept), disabled: isPending && accepts !== accept,
   } as const);
   return (
-    <li className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+    <article className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 wrap-anywhere">
           <p className="text-base font-semibold text-foreground">{current ? (terms ? "New terms at" : "New role at") : "Invitation to join"} {name || "an organization"}</p>
@@ -43,7 +46,7 @@ function InvitationCard({ invitation }: { invitation: MyInvitation }) {
         <SaveButton {...answer(true)} savedLabel="Accepted">Accept</SaveButton>
         <SaveButton {...answer(false)} savedLabel="Declined" variant="outline">Decline</SaveButton>
       </div>
-    </li>
+    </article>
   );
 }
 
@@ -51,7 +54,7 @@ function InvitationCard({ invitation }: { invitation: MyInvitation }) {
 export function InvitationList({ invitations }: { invitations: MyInvitation[] }) {
   return invitations.length > 0 && (
     <ul className="space-y-3 text-sm" aria-label="Invitations">
-      {invitations.map((invitation) => <InvitationCard key={invitation.invitation_id} invitation={invitation} />)}
+      {invitations.map((invitation) => <li key={invitation.invitation_id}><InvitationCard invitation={invitation} /></li>)}
     </ul>
   );
 }

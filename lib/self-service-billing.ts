@@ -1,13 +1,17 @@
 import "server-only";
 import Stripe from "stripe";
+import { sendEmailsSoon } from "@/lib/account-emails";
 import { getCurrentUser } from "@/lib/auth";
 import { getBillingAccount, type GivenPlan, type PaidBy } from "@/lib/billing";
+import { emailHtml } from "@/lib/email-design";
+import { safeName, sendEmail } from "@/lib/mail";
 import { organizationPath, requireOrganizationManager } from "@/lib/organizations";
-import { lessPercent, optionForLookupKey, planMoves, type BillingPeriod, type PlanOption } from "@/lib/plan";
+import { graceEnd, lessPercent, optionForLookupKey, planMoves, type BillingPeriod, type PlanOption } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { moveAtPeriodEnd } from "@/lib/plan-schedule";
 import { rentCustomer } from "@/lib/salon/rent";
 import { billedDiscount, NEXT_PERIOD, periodOf, salonPlanState, settleSalonPlan } from "@/lib/salon-plans";
+import { SITE_URL } from "@/lib/seo";
 
 /** Someone's own BlendIQ plan, their booth rent and the plan of a team they manage bill separate Stripe customers. */
 export type BillingScope = "blendiq" | "rent" | `team-${string}`;
@@ -40,6 +44,10 @@ export type BillingOverview = {
     until: number | null;
     ending: boolean;
     canCancel: boolean;
+    /** Why there's no way to cancel: only the salon's owner stops its plan. */
+    ownerCancels: boolean;
+    /** Until when a plan stays on although its payment failed, as an ISO date. Null for anything else. */
+    graceEndsAt: string | null;
     /** Rent the renter hands to the salon. Nothing is charged automatically. */
     cash: boolean;
     /** Everything still unpaid was due in cash, so no card was declined. */
@@ -81,6 +89,9 @@ type Billing = {
   customer: string;
   paidBy?: PaidBy | null;
   given?: GivenPlan | null;
+  graceEndsAt?: string | null;
+  /** Set for a team's billing. */
+  team?: { name: string; isOwner: boolean; user: { id: string; email?: string } };
   subscription: () => Promise<Stripe.Subscription | null | undefined>;
 };
 
@@ -100,18 +111,23 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
   let subscriptionId: string | null | undefined;
   let paidBy: PaidBy | null = null;
   let given: GivenPlan | null = null;
+  let graceEndsAt: string | null = null;
+  let managed: Billing["team"];
   if (team) {
     // Responds 404 to everyone but the team's owner and managers.
-    await requireOrganizationManager(team);
+    const { user, membership } = await requireOrganizationManager(team);
+    managed = { name: membership.organizationName, isOwner: membership.role === "owner", user };
     const plan = (await salonPlanState(team))?.plan;
     customer = plan?.stripe_customer_id;
     subscriptionId = plan?.stripe_subscription_id;
+    graceEndsAt = graceEnd(plan?.past_due_since)?.toISOString() ?? null;
   } else {
     const account = await getBillingAccount();
     customer = account?.customerId;
     subscriptionId = account?.subscriptionId;
     paidBy = account?.paidBy ?? null;
     given = account?.given ?? null;
+    graceEndsAt = account?.graceEndsAt ?? null;
   }
   if (!customer) return null;
   if (!process.env.STRIPE_SECRET_KEY) throw new Error("Billing is not configured.");
@@ -121,6 +137,8 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
     customer,
     paidBy,
     given,
+    graceEndsAt,
+    team: managed,
     subscription: async () => (subscriptionId
       ? stripe.subscriptions.retrieve(subscriptionId, { expand: ["schedule.phases.items.price", "discounts"] })
       : null),
@@ -268,7 +286,9 @@ export async function getBillingOverview(scope: BillingScope): Promise<BillingOv
           until: subscription.cancel_at ? subscription.cancel_at - 1 : item?.current_period_end ?? null,
           ending: isEnding(subscription),
           // Rent follows the signed contract, so only the salon can end it.
-          canCancel: scope !== "rent" && live,
+          canCancel: scope !== "rent" && live && billing.team?.isOwner !== false,
+          ownerCancels: live && billing.team?.isOwner === false,
+          graceEndsAt: ["past_due", "unpaid"].includes(subscription.status) ? billing.graceEndsAt ?? null : null,
           cash: scope === "rent" && live && paysInCash(subscription),
           owesCash: scope === "rent" && unpaid.length > 0 && unpaid.every(paysInCash),
         }
@@ -336,6 +356,33 @@ export async function finishCardSetup(scope: BillingScope, setupIntentId: string
       ...(automatic && paysInCash(subscription) && { collection_method: "charge_automatically" }),
     });
   }
+  const team = teamOf(scope);
+  if (!team || !billing.team) return;
+  if (!billing.team.isOwner) await tellOwnerAboutCard(team, billing.team, describeMethod(await stripe.paymentMethods.retrieve(method)).label);
+  // Someone the last card was declined for can be paid for now. The card is saved either way.
+  await settleSalonPlan(team, { retry: true }).catch((error) => console.error("Unable to settle after a new card.", error));
+}
+
+/** An owner hears when someone else changes what their salon is charged to. */
+async function tellOwnerAboutCard(organizationId: string, { name, user }: NonNullable<Billing["team"]>, method: string) {
+  try {
+    const owner = (await salonPlanState(organizationId))?.owner?.email;
+    if (!owner) return;
+    const salon = safeName(name);
+    const href = `${SITE_URL}${billingPath(`team-${organizationId}`)}`;
+    const body = `${user.email ?? "A manager"} changed the payment method for ${salon}’s BlendIQ. It’s charged to the new one from now on.`;
+    const note = "Managers can do this for the salon. If you didn’t expect it, check Billing and who your managers are.";
+    await sendEmail({
+      to: owner, subject: `${salon}’s payment method was changed`, text: `${body}\n${href}\n\n${note}`,
+      html: emailHtml({
+        art: "salon_plan", preview: body, heading: "A new way to pay", body,
+        rows: [["Salon", salon], ["Paid with", method]], button: "Open Billing", href, note,
+      }),
+    });
+  } catch (error) {
+    // The change itself is made, and Billing shows it.
+    console.error("Unable to tell an owner about a new payment method.", error);
+  }
 }
 
 async function ownInvoice({ stripe, customer }: Billing, invoiceId: string, expand?: string[]) {
@@ -385,7 +432,7 @@ async function changeablePlan(scope: BillingScope = "blendiq") {
   const billing = await requireBilling(scope);
   const subscription = await billing.subscription();
   if (!isLive(subscription)) throw new Error("No active plan.");
-  return { stripe: billing.stripe, subscription, paidBy: billing.paidBy };
+  return { stripe: billing.stripe, subscription, paidBy: billing.paidBy, team: billing.team };
 }
 
 /**
@@ -444,7 +491,9 @@ export async function keepPlan(scope: BillingScope = "blendiq") {
 
 /** End a BlendIQ plan after the period already paid for, or keep it going. */
 export async function setPlanCancellation(scope: BillingScope, cancel: boolean, reason: string | null) {
-  const { stripe, subscription, paidBy } = await changeablePlan(scope);
+  const { stripe, subscription, paidBy, team: managed } = await changeablePlan(scope);
+  // It ends Pro for the whole team, so it takes the owner either way.
+  if (managed && !managed.isOwner) throw new Error("Only the owner can stop a team’s plan.");
   // Nobody pays twice. Once the salon has chosen to stop, they can keep their own.
   if (!cancel && paidBy && !paidBy.endsAt) throw new Error("Their salon pays for them.");
   // Stripe doesn't end a plan that has a change scheduled.
@@ -461,5 +510,9 @@ export async function setPlanCancellation(scope: BillingScope, cancel: boolean, 
         ? { cancel_at_period_end: false }
         : { cancel_at: "" },
   );
-  if (team) await settleSalonPlan(team);
+  if (team) {
+    await settleSalonPlan(team);
+    // Everyone it covers hears until when.
+    sendEmailsSoon();
+  }
 }

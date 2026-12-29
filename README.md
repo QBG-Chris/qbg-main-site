@@ -23,12 +23,21 @@ prices in `lib/plan.ts` aligned with Stripe: a plan whose price differs isn't so
 Paying yearly is offered once both yearly amounts there are filled in. Subscribe
 `/api/stripe/webhook` to `checkout.session.completed`,
 `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.paid`.
+Booth rent needs a few more (see below).
 Keep the Supabase service key on the server for verified webhook writes and
 salon account administration and billing. The shared `Subscriptions` table
 has a unique constraint on `user_id`.
 
+Each person has one Stripe customer, made and saved before their first payment
+(`lib/personal-plan.ts`). Opening a checkout closes the ones left open in other windows, so
+nobody can start two plans. The success page saves the plan as well as the webhook does, so
+it's on by the time someone is back in the app.
+
 BlendIQ unlocks a plan from that row: `tier` is `plus` or `pro`, `status` is
-`active`, and `expires_at` is empty or in the future. Beta and gifted plans set
+`active`, and `expires_at` is empty or in the future. After a payment fails (`past_due`) the
+plan stays on for 7 days, while Stripe tries the card again. The database keeps when that
+started in `past_due_since`, and `GRACE_DAYS` in `lib/plan.ts` is the same number as its
+`plan_private.grace`. Beta and gifted plans set
 `expires_at`. Checkout clears it, because a paid plan ends through its Stripe
 status. The database decides which plan counts, for the app and the booking site too
 (BlendIQ's `20261228180000_plans.sql`). `getBillingAccount` in `lib/billing.ts` follows the
@@ -43,6 +52,10 @@ away and is charged the amount they were shown. A new year starts that day, with
 rest of the old period taken off. Moving down to Plus or to months waits for the
 period they've paid for to end, with a Stripe subscription schedule. Going from Pro
 monthly to Plus yearly, or from Plus yearly to Pro monthly, takes two steps.
+
+Deleting a BlendIQ account stops its plan first. The app's `delete-account` function calls
+`DELETE /api/account-plan` with the person's access token, and deletes nothing unless that
+answers `stopped`.
 
 ### Payments stay on this site
 
@@ -208,18 +221,38 @@ them together.
 
 A salon that pays monthly makes up the difference on its next bill when its team changes.
 One that pays yearly is charged for someone new right away. If that fails, Stripe holds the
-change back, and the people who had Pro keep it. Going from yearly to monthly waits for the
+change back, and the people who had Pro keep it. The new person has Pro for 7 days, and then
+only theirs stops. The daily check stops trying the card then too. Another card, a change to
+the team or **Try the payment again** under Billing tries it once more. Going from yearly to monthly waits for the
 year to be up: the metadata `qbg_next_period` remembers it, and the schedule in Stripe is
 made again from that each time the team changes.
 
 `settleSalonPlan` in `lib/salon-plans.ts` makes the bill match the team and saves it in
-`salon_plans`. It also stops the plans that people on the team pay for themselves from
-renewing, and emails them. It runs from the webhook, after someone joins or leaves on
+`salon_plans`. It also ends the plans that people on the team pay for themselves, refunds the
+time they haven't used to the card they paid with, and emails them. It runs from the webhook, after someone joins or leaves on
 this site, when the app calls `POST /api/salon-plans`, and once a day from `vercel.json`
-for anything that was missed. The daily run needs `CRON_SECRET`.
+for anything that was missed. The daily run needs `CRON_SECRET` in the Vercel project's
+production settings. Without it, it's refused every day and the logs say so. When a bill can't be put
+right, it emails `CONTACT_TO_EMAIL`.
 
-Apply BlendIQ's `supabase/migrations/20261228220000_salon_plans.sql` first. Until then,
-that billing page says it's unavailable.
+Only the owner can stop a salon's plan. Managers can change its card, and the owner is emailed
+when they do. Anyone can create a salon. Without Pro of their own they land on Billing, where
+one checkout covers them and everyone who joins later.
+
+Handing a salon over takes the new owner's yes. If the salon is being charged they add a card
+first (`lib/salon-handover.ts`): it goes on the salon's billing, the database changes the owner,
+and the old owner's card comes off. If the database refuses, the old card goes back.
+
+### Emails about plans and teams
+
+The database writes down who should hear about what, in the same step as the change itself, and
+`lib/account-emails.ts` words and sends it. So it doesn't matter whether someone was removed in the
+app or here, and nobody hears twice. `sendEmailsSoon` runs after anything that changes a plan or a
+team, and the daily check sends what's left. A new kind needs its name in the check on
+`plan_private.emails` and its words in `describeEmail`.
+
+Apply BlendIQ's migrations up to `supabase/migrations/20261229140000_billing_fixes.sql` before
+deploying this. Without it, nobody's plan can be read.
 
 ### A salon's workspace
 

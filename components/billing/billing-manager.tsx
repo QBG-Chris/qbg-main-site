@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Download, ReceiptText } from "lucide-react";
 import { changePlanCancellation, stayOnPlan, switchPlan } from "@/app/account/billing/actions";
 import { PayInvoice } from "@/components/billing/pay-invoice";
@@ -10,12 +11,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { formatRent as formatMoney } from "@/lib/booth-rentals";
-import { countPeople, describeTeam, formatCents, PLANS, priceOf, teamCents, yearlySaving, type PlanOption } from "@/lib/plan";
+import {
+  countPeople, describeTeam, formatCents, givenCovers, PLANS, priceOf, salonCovers, teamCents, yearlySaving, type PlanOption,
+} from "@/lib/plan";
 import { formatRole } from "@/lib/utils";
 import { CANCEL_REASONS, teamOf, type BillingOverview, type BillingScope, type PlanChanges } from "@/lib/self-service-billing";
 
 const day = (seconds: number) =>
   new Date(seconds * 1000).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
+
+const titleCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const invoiceStatuses: Record<string, string> = {
   paid: "Paid", open: "Unpaid", void: "Voided", uncollectible: "Written off",
@@ -140,8 +145,11 @@ function CancelPlan({ scope, name, until, ending, locked }: {
 function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scope" | "plan" | "paidBy"> & {
   subscription: NonNullable<BillingOverview["subscription"]>;
 }) {
-  const { status, cents, team, schedule, until, ending, canCancel, cash, owesCash } = subscription;
+  const { status, cents, team, schedule, until, ending, canCancel, ownerCancels, graceEndsAt, cash, owesCash } = subscription;
   const ended = status === "canceled" || status === "incomplete_expired";
+  // The page is made for each visit, so the time it's made is now.
+  const grace = graceEndsAt && status === "past_due" && new Date(graceEndsAt) > new Date() ? graceEndsAt : null;
+  const what = team ? "the Pro you pay for" : scope === "blendiq" ? "your plan" : null;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -163,7 +171,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
           {owesCash
             ? "You still have unpaid rent from when you paid in cash. Pay it below, or in cash at your salon."
             : `Your last payment didn’t go through. Check your payment method, then pay the open invoice below.${
-                team ? " Until then, the Pro you pay for is off." : ""}`}
+                !what ? "" : grace ? ` ${titleCase(what)} stays on until ${day(Date.parse(grace) / 1000)}, so there’s time.` : ` Until then, ${what} is off.`}`}
         </p>
       )}
       {!ended && until && (
@@ -181,6 +189,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
           locked={Boolean(paidBy && !paidBy.endsAt)}
         />
       )}
+      {ownerCancels && <p className="text-sm text-muted-foreground">Only the owner can stop paying for the team.</p>}
     </div>
   );
 }
@@ -206,6 +215,10 @@ export function BillingManager({ billing }: { billing: BillingOverview }) {
         {subscription
           ? <Plan {...{ scope, subscription, plan, paidBy }} />
           : <p className="text-sm text-muted-foreground">{given ? "You aren’t paying for a plan, so nothing will be charged." : "You don’t have an active subscription."}</p>}
+        {/* A plan that ended can't be started again, only replaced. */}
+        {scope === "blendiq" && !plan && !salonCovers(paidBy) && !givenCovers(given, "pro") && (
+          <Button asChild className="mt-4"><Link href="/blend-iq/compare-plans">Compare plans</Link></Button>
+        )}
       </DashboardSection>
 
       <DashboardSection id="payment-method" title="Payment method">

@@ -1,6 +1,6 @@
 import Stripe from "stripe";
-import { createClient } from "@supabase/supabase-js";
-import { planForLookupKey } from "@/lib/plan";
+import { sendEmailsSoon } from "@/lib/account-emails";
+import { savePersonalPlan } from "@/lib/personal-plan";
 import { settleSalonPlan } from "@/lib/salon-plans";
 import { syncRentBilling, syncRentInvoice } from "@/lib/salon/rent";
 
@@ -27,7 +27,6 @@ export async function POST(req: Request) {
   }
 
   const received = () => Response.json({ received: true });
-  const supabase = createClient(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   try {
     if (
       event.type === "invoice.created" ||
@@ -78,52 +77,12 @@ export async function POST(req: Request) {
     const team = subscription.metadata?.qbg_team;
     if (team) {
       // A salon that pays for its team. It must never become one person's own plan.
-      await settleSalonPlan(team, subscription.id);
+      await settleSalonPlan(team, { subscriptionId: subscription.id });
+      sendEmailsSoon();
       return received();
     }
-    const item = subscription.items.data[0];
-    const plan = planForLookupKey(item?.price.lookup_key);
-    const fields = {
-      // Someone can move between plans on the billing page. A price that isn't one of
-      // the plans, such as an old one, leaves the plan they have.
-      ...(plan && { tier: plan }),
-      status: subscription.status,
-      stripe_price_id: item?.price.id ?? null,
-      current_period_end: item?.current_period_end
-        ? new Date(item.current_period_end * 1000).toISOString()
-        : null,
-      // BlendIQ locks a plan once this passes. Only beta and gifted plans have an end date, and a
-      // paid plan takes over their row, so Stripe's status decides from here on.
-      expires_at: null,
-      updated_at: new Date().toISOString(),
-    };
-
-    // The shared schema uses user_id as the unique key for subscriptions.
-    if (userId) {
-      if (
-        !plan ||
-        ["canceled", "incomplete_expired"].includes(subscription.status)
-      )
-        return received();
-      const { error } = await supabase.from("Subscriptions").upsert(
-        {
-          ...fields,
-          user_id: userId,
-          stripe_customer_id:
-            typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id,
-          stripe_subscription_id: subscription.id,
-        },
-        { onConflict: "user_id" },
-      );
-      if (error) throw error;
-    } else {
-      // An event for an old plan must never cancel a replacement plan.
-      const { error } = await supabase
-        .from("Subscriptions")
-        .update(fields)
-        .eq("stripe_subscription_id", subscription.id);
-      if (error) throw error;
-    }
+    await savePersonalPlan(stripe, subscription, userId);
+    sendEmailsSoon();
     return received();
   } catch (error) {
     console.error("Subscription sync failed", event.id, error);

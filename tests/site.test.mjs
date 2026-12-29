@@ -172,8 +172,22 @@ const priceList = async ({ lookup_keys: [key] }) => ({
 });
 const [plusMonthly, plusYearly, proMonthly, proYearly] = ["plus", "pro"].flatMap((plan) =>
   ["month", "year"].map((every) => ({ plan, every })));
-function billingRoute(file, user, services) {
+const silentAlerts = { alertTeam: async () => {} };
+const noEmails = { sendEmailsSoon: () => {}, sendWaitingEmails: async () => {} };
+const personalPlan = (db, alerts = silentAlerts) => importTS("lib/personal-plan.ts", {
+  "server-only": {}, "@/lib/plan": plans, "@/lib/site-alerts": alerts, "@/lib/salon/access": { salonService: () => db },
+});
+// What Stripe has for someone who hasn't bought anything and has nothing open.
+const nothingBought = (services = {}) => ({
+  ...services,
+  subscriptions: { list: async () => ({ data: [] }), ...services.subscriptions },
+  checkout: { sessions: { list: async () => ({ data: [] }), ...services.checkout?.sessions } },
+});
+function billingRoute(file, user, given) {
+  const services = nothingBought(given);
   return importTS("app/api/" + file + "/route.ts", {
+    "@/lib/personal-plan": personalPlan(given?.db, given?.alerts),
+    "@/lib/account-emails": noEmails,
     "@/lib/plan": plans,
     "@/lib/plan-prices": planPrices,
     "@/lib/billing": { getBillingAccount: async () => user },
@@ -184,7 +198,6 @@ function billingRoute(file, user, services) {
         return services;
       }
     },
-    "@supabase/supabase-js": { createClient: () => services.db },
     "@/lib/salon/rent": { syncRentBilling: services?.syncRentBilling, syncRentInvoice: services?.syncRentInvoice },
   }).POST;
 }
@@ -294,7 +307,7 @@ const myRent = "cus_rent";
 // Run lib/self-service-billing.ts for a signed-in person against a fake Stripe client.
 function selfService(stripe, {
   user = account.user, billing = { ...account, subscriptionId: "sub_1" },
-  manages = [], teamPlan = null, settleSalonPlan = async () => {},
+  manages = [], role = "owner", teamPlan = null, settleSalonPlan = async () => {}, sendEmail = async () => {},
 } = {}) {
   return importTS("lib/self-service-billing.ts", {
     "server-only": {},
@@ -303,11 +316,20 @@ function selfService(stripe, {
     "@/lib/plan": plans,
     "@/lib/plan-prices": planPrices,
     "@/lib/plan-schedule": planSchedule,
+    "@/lib/account-emails": noEmails,
+    "@/lib/email-design": emailDesign,
+    "@/lib/mail": { safeName: (name) => name, sendEmail },
+    "@/lib/seo": { SITE_URL: site },
     "@/lib/organizations": {
       organizationPath: (id) => "/account/organizations/" + id,
-      requireOrganizationManager: async (id) => { if (!manages.includes(id)) throw new Error("Not found"); },
+      requireOrganizationManager: async (id) => {
+        if (!manages.includes(id)) throw new Error("Not found");
+        return { user, membership: { organizationName: "Studio Q", role } };
+      },
     },
-    "@/lib/salon-plans": { ...salonPlans(), salonPlanState: async () => ({ plan: teamPlan }), settleSalonPlan },
+    "@/lib/salon-plans": {
+      ...salonPlans(), salonPlanState: async () => ({ plan: teamPlan, owner: { user_id: "olive", email: "olive@example.org" } }), settleSalonPlan,
+    },
     "@/lib/salon/rent": {
       rentCustomer: async () => ({ stripe, customer: myRent, subscription: stripe.rentSubscription ?? (async () => null) }),
     },
@@ -459,7 +481,8 @@ test("plans end after the paid period and rent cannot be canceled by the renter"
   });
   const plan = await getBillingOverview("blendiq");
   assert.deepEqual(plan.subscription, {
-    status: "active", cents: 1899, team: null, schedule: "every month", until: 1800000000, ending: false, canCancel: true, cash: false, owesCash: false,
+    status: "active", cents: 1899, team: null, schedule: "every month", until: 1800000000, ending: false, canCancel: true, ownerCancels: false,
+    graceEndsAt: null, cash: false, owesCash: false,
   });
   assert.deepEqual(plan.invoices.map(({ id, due }) => [id, due]), [["in_open", 899], ["in_paid", 0]]);
   assert.equal((await getBillingOverview("rent")).subscription.canCancel, false);
@@ -589,7 +612,9 @@ test("a team can move between months and years, and only that", async () => {
 });
 
 // lib/salon-plans.ts for a salon that Stripe and the database remember.
-function salonPlans({ people = 3, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [], decline } = {}) {
+function salonPlans({
+  people = 3, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [], decline, unused = 450, refund, paid,
+} = {}) {
   const asked = [];
   const mail = [];
   const subscriptions = {
@@ -598,9 +623,14 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
       metadata: { qbg_team: team }, discounts: [teamDiscountOf(6)],
       items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price }] }, ...subscription,
     },
-    sub_sam: { id: "sub_sam", status: "active", cancel_at_period_end: false, schedule: "sched_1", items: { data: [{ current_period_end: 1800000000, price: plusPrice }] } },
-    sub_ending: { id: "sub_ending", status: "active", cancel_at_period_end: true, items: { data: [] } },
+    sub_sam: {
+      id: "sub_sam", customer: "cus_sam", status: "active", cancel_at_period_end: false, schedule: "sched_1",
+      items: { data: [{ current_period_start: 1797400000, current_period_end: 1800000000, price: plusPrice }] },
+    },
+    sub_ending: { id: "sub_ending", customer: "cus_bea", status: "active", cancel_at_period_end: true, items: { data: [{ current_period_start: 1797400000, price }] } },
+    sub_owing: { id: "sub_owing", customer: "cus_kit", status: "past_due", cancel_at_period_end: false, items: { data: [{ price }] } },
   };
+  const refunds = [];
   let saved = plan;
   const salon = { people };
   const coupons = new Set();
@@ -626,7 +656,25 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
         }
         return subscriptions[id];
       },
-      cancel: async (...args) => asked.push(["cancel", ...args]),
+      cancel: async (id, ...more) => {
+        asked.push(["cancel", id, ...more]);
+        if (subscriptions[id]) subscriptions[id].status = "canceled";
+      },
+    },
+    invoices: {
+      createPreview: async (asks) => (asked.push(["unused", asks.subscription]), { total: -unused }),
+      list: async ({ subscription: id, status }) => (status === "open" ? { data: [{ id: "in_open" }] } : {
+        data: paid ?? [{ id: "in_1", payments: { data: [{ status: "paid", amount_paid: 899, payment: { type: "payment_intent", payment_intent: `pi_${id}` } }] } }],
+      }),
+      voidInvoice: async (id) => asked.push(["void", id]),
+    },
+    refunds: {
+      list: async ({ payment_intent: intent }) => ({ data: refunds.filter((one) => one.payment_intent === intent) }),
+      create: async (asks, options) => {
+        await refund?.(asks);
+        asked.push(["refund", asks.payment_intent, asks.amount, options.idempotencyKey]);
+        refunds.push({ status: "succeeded", ...asks });
+      },
     },
     subscriptionSchedules: {
       create: async (fields) => (asked.push(["schedule", fields]),
@@ -641,11 +689,14 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
       retrieve: async () => ({ status: "complete", subscription: "sub_team", metadata: { qbg_team: team } }),
     } },
   };
+  const personal = [];
+  const alerts = [];
   const service = {
     rpc: async (name) => name === "salon_plan_state"
       ? { data: closed ? null : { name: "Studio Q. https://evil.example", people: salon.people, plan: saved, own_plans: own }, error: null }
       : { data: [team], error: null },
     from: (table) => {
+      if (table === "Subscriptions") return { update: (row) => ({ eq: async (_, id) => (personal.push([id, row.status]), { error: null }) }) };
       assert.equal(table, "salon_plans");
       const done = Promise.resolve({ error: null });
       done.eq = () => done;
@@ -653,19 +704,21 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
       return { upsert: save, update: save };
     },
   };
+  const alertTeam = async (...alert) => alerts.push(alert);
   const loaded = importTS("lib/salon-plans.ts", {
+    "@/lib/account-emails": noEmails, "@/lib/personal-plan": personalPlan(service, { alertTeam }),
     "server-only": {}, "@/lib/plan": plans, "@/lib/plan-prices": planPrices, "@/lib/plan-schedule": planSchedule, "@/lib/seo": { SITE_URL: site },
     "@/lib/email-design": emailDesign,
     "@/lib/mail": mailer(deliver ?? (async (message) => (mail.push(message), { accepted: [message.to.address] }))),
     "@/lib/salon/access": { salonService: () => service },
     stripe: class { constructor() { return stripe; } },
   });
-  return { ...loaded, asked, mail, subscriptions, salon, stripe, saved: () => saved };
+  return { ...loaded, asked, mail, subscriptions, salon, stripe, personal, alerts, refunds, saved: () => saved };
 }
 
 test("a salon's bill has a seat for each person on the team, and the discount for that many", async () => {
   const { settleSalonPlan, asked, saved, salon } = salonPlans({ people: 5 });
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked, [
     ["coupon", { id: "blendiq-team-10", name: "Team discount", percent_off: 10, duration: "forever" }],
     ["update", "sub_team", { items: [{ id: "si_1", quantity: 5 }], proration_behavior: "create_prorations", discounts: [{ coupon: "blendiq-team-10" }] }],
@@ -673,13 +726,13 @@ test("a salon's bill has a seat for each person on the team, and the discount fo
   const { seats, billing_period: every, status, stripe_customer_id: customer, is_settled: settled, is_ending: ending, current_period_end: end } = saved();
   assert.deepEqual([seats, every, status, customer, settled, ending, end], [5, "month", "active", "cus_team", true, false, "2027-01-15T08:00:00.000Z"]);
   // Doing it again, as Stripe's own event about that change does, asks for nothing.
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.equal(asked.length, 2);
 
   const discounts = async (people) => {
     salon.people = people;
     asked.length = 0;
-    await settleSalonPlan(team, "sub_team");
+    await settleSalonPlan(team, { subscriptionId: "sub_team" });
     return asked.filter(([what]) => what === "update").map(([, , change]) => change.discounts);
   };
   assert.deepEqual(await discounts(12), [[{ coupon: "blendiq-team-20" }]]);
@@ -693,14 +746,14 @@ test("a salon's bill has a seat for each person on the team, and the discount fo
 test("what someone took off a salon's bill by hand stays with the team discount", async () => {
   const byHand = { id: "di_hand", source: { type: "coupon", coupon: { id: "founders" } } };
   const { settleSalonPlan, asked } = salonPlans({ people: 4, subscription: { discounts: [byHand, teamDiscountOf(6)] } });
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked.at(-1)[2].discounts, [{ discount: "di_hand" }, { coupon: "blendiq-team-8" }]);
 });
 
 const teamYear = () => ({ items: { data: [{ id: "si_1", quantity: 3, current_period_end: 1800000000, price: proYear }] } });
 test("a salon that pays by the year is charged for someone new right away", async () => {
   const grown = salonPlans({ people: 4, subscription: teamYear() });
-  await grown.settleSalonPlan(team, "sub_team");
+  await grown.settleSalonPlan(team, { subscriptionId: "sub_team" });
   const change = {
     items: [{ id: "si_1", quantity: 4 }], proration_behavior: "always_invoice", discounts: [{ coupon: "blendiq-team-8" }],
   };
@@ -709,34 +762,34 @@ test("a salon that pays by the year is charged for someone new right away", asyn
 
   // A card that's declined leaves the plan as it was, so nobody else loses Pro. It isn't tried again until that invoice is settled.
   const declined = salonPlans({ people: 4, subscription: teamYear(), decline: () => ({ pending_update: { expires_at: 1 } }) });
-  await declined.settleSalonPlan(team, "sub_team");
+  await declined.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual([declined.saved().seats, declined.saved().status], [3, "active"]);
   declined.asked.length = 0;
-  await declined.settleSalonPlan(team, "sub_team");
+  await declined.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(declined.asked, []);
 
   // Stripe can't hold a change back for a bank account, so that one is charged as usual.
   const bank = salonPlans({ people: 4, subscription: teamYear(), decline: ({ payment_behavior }) => {
     if (payment_behavior) throw Object.assign(new Error("Not for this payment method."), { type: "StripeInvalidRequestError" });
   } });
-  await bank.settleSalonPlan(team, "sub_team");
+  await bank.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(bank.asked.at(-1), ["update", "sub_team", change]);
   assert.equal(bank.saved().seats, 4);
 
   // Nothing more is charged while an earlier payment is owed.
   const owing = salonPlans({ people: 4, subscription: { ...teamYear(), status: "past_due" } });
-  await owing.settleSalonPlan(team, "sub_team");
+  await owing.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual([owing.asked, owing.saved().status], [[], "past_due"]);
 
   // Whether the salon has paid is saved even when Stripe can't change the seats.
   const down = salonPlans({ people: 4, subscription: { status: "past_due" }, decline: () => { throw new Error("Stripe is down"); } });
-  await assert.rejects(down.settleSalonPlan(team, "sub_team"), /Stripe is down/);
+  await assert.rejects(down.settleSalonPlan(team, { subscriptionId: "sub_team" }), /Stripe is down/);
   assert.deepEqual([down.saved().status, down.saved().seats], ["past_due", 3]);
 });
 
 test("a salon goes over to months when its year is up, with the team it has by then", async () => {
   const { settleSalonPlan, asked, salon, subscriptions } = salonPlans({ subscription: { ...teamYear(), metadata: { qbg_team: team, qbg_next_period: "month" } } });
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   const phases = (people, percent) => ["phases", "sched_2", {
     end_behavior: "release", proration_behavior: "none",
     phases: [
@@ -745,63 +798,126 @@ test("a salon goes over to months when its year is up, with the team it has by t
     ],
   }];
   assert.deepEqual(asked.splice(0).slice(1), [["schedule", { from_subscription: "sub_team" }], phases(3, 6)]);
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked, []);
   // Stripe would put back the seats that the schedule was made with, so it's made again.
   salon.people = 4;
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked.map(([what]) => what), ["coupon", "release", "update", "schedule", "phases"]);
   assert.deepEqual(asked.at(-1), phases(4, 8));
   // One that was lost is made again, and one for a plan that ends isn't.
   subscriptions.sub_team.schedule = null;
   asked.length = 0;
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked.map(([what]) => what), ["schedule", "phases"]);
   Object.assign(subscriptions.sub_team, { schedule: null, cancel_at_period_end: true });
   asked.length = 0;
-  await settleSalonPlan(team, "sub_team");
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(asked, []);
 });
 
-test("people who pay for themselves stop once their salon pays", async () => {
-  const own = [{ subscription_id: "sub_sam", email: "sam@example.org" }, { subscription_id: "sub_ending", email: "bea@example.org" }];
-  const { settleSalonPlan, asked, mail, saved } = salonPlans({ own });
-  await settleSalonPlan(team, "sub_team");
-  // What they've paid for isn't cut short, and one that already ends is left alone.
-  assert.deepEqual(asked, [["release", "sched_1"], ["update", "sub_sam", { cancel_at_period_end: true }]]);
+test("someone's own plan ends once their salon pays, and unused time is refunded", async () => {
+  const own = [{ subscription_id: "sub_sam", email: "sam@example.org" }];
+  const { settleSalonPlan, asked, mail, saved, personal } = salonPlans({ own });
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
+  // The refund comes first, so that a plan never ends without it.
+  assert.deepEqual(asked, [
+    ["release", "sched_1"], ["unused", "sub_sam"], ["refund", "pi_sub_sam", 450, "ended-plan-sub_sam-pi_sub_sam"], ["cancel", "sub_sam"],
+  ]);
+  assert.deepEqual(personal, [["sub_sam", "canceled"]]);
   assert.deepEqual(mail.map(({ to }) => to.address), ["sam@example.org"]);
-  assert.match(mail[0].text, /now pays for your BlendIQ Pro.*BlendIQ Plus won’t renew.*January 15, 2027/);
+  assert.match(mail[0].text, /now pays for your BlendIQ Pro.*BlendIQ Plus has ended.*refunded \$4\.50/);
   assert.doesNotMatch(mail[0].subject + mail[0].text, /evil\.example/);
   assert.equal(saved().is_settled, true);
+  // Doing it again finds nothing left to end.
+  asked.length = mail.length = 0;
+  await settleSalonPlan(team, { subscriptionId: "sub_team" });
+  assert.deepEqual([asked, mail], [[], []]);
+
+  // One that was going to end anyway is refunded as well. One that's owed for isn't collected any more.
+  const others = salonPlans({ own: [{ subscription_id: "sub_ending", email: "bea@example.org" }, { subscription_id: "sub_owing", email: "kit@example.org" }] });
+  await others.settleSalonPlan(team, { subscriptionId: "sub_team" });
+  assert.deepEqual(others.asked.map(([what, id]) => [what, id]), [
+    ["unused", "sub_ending"], ["refund", "pi_sub_ending"], ["cancel", "sub_ending"], ["cancel", "sub_owing"], ["void", "in_open"],
+  ]);
+  assert.doesNotMatch(others.mail[1].text, /refund/);
 
   // Not while the salon's payment is failing, or once it has chosen to stop.
   for (const subscription of [{ status: "past_due" }, { cancel_at_period_end: true }]) {
     const other = salonPlans({ own, subscription });
-    await other.settleSalonPlan(team, "sub_team");
+    await other.settleSalonPlan(team, { subscriptionId: "sub_team" });
     assert.deepEqual(other.asked, []);
   }
 
   // If one can't be stopped, it's tried again later. An email that fails isn't a reason to.
   mock.method(console, "error", () => {});
   const unlucky = salonPlans({ own: [{ subscription_id: "sub_missing", email: null }] });
-  await assert.rejects(unlucky.settleSalonPlan(team, "sub_team"));
+  await assert.rejects(unlucky.settleSalonPlan(team, { subscriptionId: "sub_team" }));
   assert.deepEqual([unlucky.saved().status, unlucky.saved().is_settled], ["active", false]);
   assert.equal(await unlucky.settleBehind(), 1);
   const silent = salonPlans({ own, deliver: async () => { throw new Error("SMTP is down."); } });
-  await silent.settleSalonPlan(team, "sub_team");
+  await silent.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.equal(silent.saved().is_settled, true);
 });
 
+test("a refund is never more than was paid, and never made twice", async () => {
+  mock.method(console, "error", () => {});
+  const own = [{ subscription_id: "sub_sam", email: "sam@example.org" }];
+  const payment = (id, amount_paid, status = "paid") => ({ payments: { data: [{ status, amount_paid, payment: { type: "payment_intent", payment_intent: id } }] } });
+  const settle = async (options) => {
+    const salon = salonPlans({ own, ...options });
+    await salon.settleSalonPlan(team, { subscriptionId: "sub_team" }).catch((error) => (salon.error = error));
+    return { ...salon, refunded: salon.asked.filter(([what]) => what === "refund").map(([, id, cents]) => [id, cents]) };
+  };
+  // An upgrade in the middle of a month is paid for apart from the month itself.
+  assert.deepEqual((await settle({ unused: 1500, paid: [payment("pi_upgrade", 1000), payment("pi_month", 899)] })).refunded, [["pi_upgrade", 1000], ["pi_month", 500]]);
+  assert.deepEqual((await settle({ unused: 9999 })).refunded, [["pi_sub_sam", 899]]);
+  assert.deepEqual((await settle({ unused: 0 })).refunded, []);
+  // Paid with credit from Stripe, or not through yet.
+  assert.deepEqual((await settle({ paid: [{ payments: { data: [] } }, payment("pi_open", 899, "open")] })).refunded, []);
+
+  // It stopped halfway last time, after the refund. The email still says what they got.
+  const halfway = salonPlans({ own });
+  halfway.refunds.push({ payment_intent: "pi_sub_sam", amount: 451, status: "succeeded", metadata: { qbg_ended_plan: "sub_sam" } });
+  await halfway.settleSalonPlan(team, { subscriptionId: "sub_team" });
+  assert.deepEqual(halfway.asked.map(([what]) => what), ["release", "unused", "cancel"]);
+  assert.match(halfway.mail[0].text, /refunded \$4\.51/);
+  // Someone in support refunded part of it by hand.
+  const byHand = salonPlans({ own, unused: 899 });
+  byHand.refunds.push({ payment_intent: "pi_sub_sam", amount: 800, status: "succeeded" }, { payment_intent: "pi_sub_sam", amount: 899, status: "failed" });
+  await byHand.settleSalonPlan(team, { subscriptionId: "sub_team" });
+  assert.deepEqual(byHand.asked.find(([what]) => what === "refund").slice(1, 3), ["pi_sub_sam", 99]);
+  // The webhook and the page got here in the same second, and the other one was first.
+  const same = () => Object.assign(new Error("Keys for idempotent requests…"), { type: "StripeIdempotencyError" });
+  const raced = salonPlans({ own, refund: () => {
+    raced.refunds.push({ payment_intent: "pi_sub_sam", amount: 451, status: "succeeded", metadata: { qbg_ended_plan: "sub_sam" } });
+    throw same();
+  } });
+  await raced.settleSalonPlan(team, { subscriptionId: "sub_team" });
+  assert.deepEqual([raced.refunds.length, raced.subscriptions.sub_sam.status], [1, "canceled"]);
+  assert.match((await settle({ refund: () => { throw same(); } })).error.message, /idempotent/);
+
+  // A payment that can't be refunded doesn't keep the plan going. It runs out, and a person looks at it.
+  const refused = await settle({ refund: () => { throw Object.assign(new Error("This charge is disputed."), { type: "StripeInvalidRequestError" }); } });
+  assert.deepEqual(refused.asked.at(-1), ["update", "sub_sam", { cancel_at_period_end: true }]);
+  assert.equal(refused.saved().is_settled, true);
+  assert.match(refused.alerts[0].join(" "), /refund.*sub_sam.*disputed/i);
+  assert.match(refused.mail[0].text, /won’t renew.*be in touch/);
+  // Stripe being down is another matter: nothing has ended, and it's all tried again.
+  const down = await settle({ refund: () => { throw new Error("Stripe is down"); } });
+  assert.deepEqual([down.error.message, down.saved().is_settled, down.subscriptions.sub_sam.status], ["Stripe is down", false, "active"]);
+});
+
 test("a salon's plan is never mixed up with another one", async () => {
-  await assert.rejects(salonPlans({ subscription: { metadata: { qbg_team: "other" } } }).settleSalonPlan(team, "sub_team"), /another salon/);
+  await assert.rejects(salonPlans({ subscription: { metadata: { qbg_team: "other" } } }).settleSalonPlan(team, { subscriptionId: "sub_team" }), /another salon/);
   // News of an earlier plan that ended.
   const plan = { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_new", status: "active" };
   const late = salonPlans({ plan, subscription: { status: "canceled" } });
-  await late.settleSalonPlan(team, "sub_team");
+  await late.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(late.saved(), plan);
   // A salon that was closed isn't charged any more.
   const gone = salonPlans({ closed: true });
-  await gone.settleSalonPlan(team, "sub_team");
+  await gone.settleSalonPlan(team, { subscriptionId: "sub_team" });
   assert.deepEqual(gone.asked, [["cancel", "sub_team", { prorate: true }]]);
   // Someone's own plan is never saved from a team's, or the other way around.
   const settleSalonPlan = mock.fn(async () => {});
@@ -816,7 +932,7 @@ test("a salon's plan is never mixed up with another one", async () => {
     });
     assert.equal((await handler(post({}, { "stripe-signature": "test" }))).status, 200);
   }
-  assert.deepEqual(settleSalonPlan.mock.calls.map((call) => call.arguments), Array(2).fill([team, "sub_team"]));
+  assert.deepEqual(settleSalonPlan.mock.calls.map((call) => call.arguments), Array(2).fill([team, { subscriptionId: "sub_team" }]));
 });
 
 test("a team's checkout is for everyone on it, and only one is open", async () => {
@@ -873,6 +989,11 @@ test("a plan that wasn't bought here counts as one, for as long as BlendIQ says 
     assert.equal(await givenTo(none), null);
   }
   assert.equal((await lookUp(null)).given, null);
+  // A payment that failed has a week. After that it's only something to fix.
+  const failed = (days) => ({ ...row, status: "past_due", past_due_since: new Date(Date.now() - days * 864e5).toISOString() });
+  assert.deepEqual([(await lookUp(failed(2))).given?.plan, (await lookUp(failed(8))).given], ["pro", null]);
+  assert.equal(Math.round((Date.parse((await lookUp(failed(2))).graceEndsAt) - Date.now()) / 864e5), 5);
+  assert.equal((await lookUp(row)).graceEndsAt, null);
   // A plan that has ended isn't more than what their salon gives them.
   assert.deepEqual((await lookUp(row, "pro")).paidBy, { name: "Studio", endsAt: null });
   assert.equal((await lookUp(row)).paidBy, null);
@@ -885,7 +1006,7 @@ test("a plan that wasn't bought here counts as one, for as long as BlendIQ says 
 test("nobody can buy a plan they were given, unless it's going to end", async () => {
   const services = { prices: { list: priceList }, checkout: { sessions: { create: mock.fn(async () => ({ client_secret: "secret" })) } } };
   const buy = async (given, plan) => {
-    const response = await billingRoute("checkout", { ...account, customerId: null, given }, services)(post({ plan }));
+    const response = await billingRoute("checkout", { ...account, given }, services)(post({ plan }));
     return [response.status, (await response.json()).error];
   };
   const nothingToBuy = (plan) => [409, `You have BlendIQ ${plan} at no cost. There’s nothing to buy.`];
@@ -903,7 +1024,11 @@ test("BlendIQ can say that a team changed, and the daily check needs its secret"
   let user = account.user;
   const settleAfterChange = mock.fn(async () => {});
   const settleBehind = mock.fn(async () => 0);
+  const alertTeam = mock.fn(async () => {});
+  const sendWaitingEmails = mock.fn(async () => {});
+  mock.method(console, "error", () => {});
   const { POST, GET } = importTS("app/api/salon-plans/route.ts", {
+    "@/lib/account-emails": { sendWaitingEmails }, "@/lib/site-alerts": { alertTeam },
     "@/lib/salon-plans": { settleAfterChange, settleBehind },
     "@supabase/supabase-js": { createClient: () => ({ auth: { getUser: async () => ({ data: { user } }) } }) },
   });
@@ -922,8 +1047,15 @@ test("BlendIQ can say that a team changed, and the daily check needs its secret"
   for (const wrong of [undefined, "Bearer wrong", "example-secret"]) assert.equal((await daily(wrong)).status, 401);
   assert.equal(settleBehind.mock.callCount(), 0);
   assert.equal((await daily("Bearer example-secret")).status, 200);
-  settleBehind.mock.mockImplementation(async () => 1);
+  assert.deepEqual([alertTeam.mock.callCount(), sendWaitingEmails.mock.callCount()], [0, 1]);
+  // Whoever runs the site hears about a bill that can't be put right, and people still get their emails.
+  settleBehind.mock.mockImplementation(async () => 2);
   assert.equal((await daily("Bearer example-secret")).status, 500);
+  assert.match(alertTeam.mock.calls[0].arguments.join(" "), /2 salons’ bills/);
+  assert.equal(sendWaitingEmails.mock.callCount(), 2);
+  settleBehind.mock.mockImplementation(async () => { throw new Error("Database down"); });
+  assert.equal((await daily("Bearer example-secret")).status, 500);
+  assert.match(alertTeam.mock.calls[1].arguments.join(" "), /didn’t run.*Database down/);
 });
 
 // Someone on a BlendIQ plan, with a Stripe that remembers what it was asked to do.
@@ -1138,7 +1270,7 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
     db: {
       from(table) {
         assert.equal(table, "Subscriptions");
-        return { upsert, update };
+        return { upsert, update, select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) };
       },
     },
   };
@@ -2165,8 +2297,13 @@ function organizationActions(respond = () => new Response(null, { status: 204 })
     return respond();
   });
   const settleAfterChange = mock.fn(async () => {});
+  const sendEmailsSoon = mock.fn();
+  const handovers = { startHandoverCard: mock.fn(async () => "seti_secret"), acceptWithCard: mock.fn(async () => undefined) };
+  const settleSalonPlan = mock.fn(async () => {});
+  const teamPlan = { unpaid_people: 0 };
   const actions = importTS("app/account/organizations/actions.ts", {
-    "@/lib/salon-plans": { settleAfterChange },
+    "@/lib/account-emails": { sendEmailsSoon }, "@/lib/salon-handover": handovers, "@/lib/invite-emails": importTS("lib/invite-emails.ts"),
+    "@/lib/salon-plans": { settleAfterChange, settleSalonPlan },
     "next/cache": { revalidatePath: (path) => refreshed.push(path) },
     "next/navigation": { redirect },
     "@/lib/auth": { requireUser: async () => account.user },
@@ -2174,14 +2311,14 @@ function organizationActions(respond = () => new Response(null, { status: 204 })
     "@/lib/organizations": {
       organizationPath: (id) => "/organizations/" + id, requireOrganizationManager: guard,
       requireOrganizationMember: async () => ({ user: account.user, place: { member_id: "member-me" } }),
-      getOrganizationPeople: async () => people, offerTo: organizations().offerTo,
+      getOrganizationPeople: async () => people, offerTo: organizations().offerTo, getTeamPlan: async () => teamPlan,
       getMyInvitations: async () => [{ invitation_id: "invitation-1", organization_id: "salon-1" }],
     },
     "@/lib/team-functions": teamFunctions(),
     "@/lib/team-terms": teamTerms,
     "@/lib/utils": utils,
   });
-  return { ...actions, calls, refreshed, guard, emailInvitation, settleAfterChange };
+  return { ...actions, calls, refreshed, guard, emailInvitation, settleAfterChange, sendEmailsSoon, ...handovers, settleSalonPlan, teamPlan };
 }
 const formOf = (fields) => {
   const form = new FormData();
@@ -2195,10 +2332,10 @@ const asArguments = ({ role, employment_type, billing }) =>
   ({ p_role: role, p_employment_type: employment_type, p_membership: "pro", p_billing: billing });
 
 test("organization changes go through the database's team functions and only for managers", async () => {
-  const { invitePerson, changeTerms, removeMember, handOver, withdrawInvitation, changeOwnerBilling, calls, refreshed, guard } = organizationActions();
+  const { invitePeople, changeTerms, removeMember, handOver, withdrawInvitation, changeOwnerBilling, calls, refreshed, guard } = organizationActions();
   const changes = [
-    () => invitePerson("salon-1", {}, formOf({ email: " Sam@example.org ", ...commission })),
-    () => invitePerson("salon-1", {}, formOf({ email: "bea@example.org", role: "booth_renter", only_role: "yes" })),
+    () => invitePeople("salon-1", {}, formOf({ emails: " Sam@example.org ", ...commission })),
+    () => invitePeople("salon-1", {}, formOf({ emails: "bea@example.org", role: "booth_renter", only_role: "yes" })),
     () => changeTerms("salon-1", "member-1", {}, formOf(renting)),
     () => removeMember("salon-1", "member-1"),
     () => handOver("salon-1", "member-1"),
@@ -2224,18 +2361,18 @@ test("organization changes go through the database's team functions and only for
 });
 
 test("commission is always billed to the organization, and every choice has to be made", async () => {
-  const { invitePerson, changeTerms, changeOwnerBilling, calls } = organizationActions();
+  const { invitePeople, changeTerms, changeOwnerBilling, calls } = organizationActions();
   // Browsers leave a locked field out, and someone could send the other one.
   for (const billing of [undefined, "individual"]) {
     const { employment_type, role } = commission;
-    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", employment_type, membership: "plus", role, ...(billing && { billing }) }));
+    await invitePeople("salon-1", {}, formOf({ emails: "sam@example.org", employment_type, membership: "plus", role, ...(billing && { billing }) }));
     assert.deepEqual([calls.at(-1)[1].p_billing, calls.at(-1)[1].p_membership], ["organization", "pro"]);
   }
   const sent = calls.length;
   for (const missing of ["employment_type", "role", "billing"]) {
     for (const value of ["", "everything"]) {
       assert.match((await changeTerms("salon-1", "member-1", {}, formOf({ ...renting, [missing]: value }))).error, /Choose an employment type/);
-      assert.match((await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...renting, [missing]: value }))).error, /Choose an employment type/);
+      assert.match((await invitePeople("salon-1", {}, formOf({ emails: "sam@example.org", ...renting, [missing]: value }))).error, /Choose an employment type/);
     }
   }
   assert.match((await changeOwnerBilling("salon-1", {}, formOf({ billing: "nobody" }))).error, /who pays/);
@@ -2301,13 +2438,17 @@ test("an invitation is accepted on the terms that were shown", async () => {
   assert.match(billingAgreement(commission, { hasPlan: false, salonIsPaying: false }), /It starts, and the team’s pages open, once the salon has set up billing/);
 });
 
-test("a new salon is created once and opens its settings", async () => {
+test("a new salon opens its settings, or its billing for someone without Pro", async () => {
   let respond = () => new Response(null, { status: 204 });
   const { createSalon, calls } = organizationActions(() => respond());
   await assert.rejects(createSalon("salon-9", {}, formOf({ name: " Fern " })), /Redirected to \/organizations\/salon-9\/settings/);
   assert.deepEqual(calls, [["create_team", { p_organization_id: "salon-9", p_name: "Fern" }]]);
-  respond = () => Response.json({ code: "P0001", message: "Teams are part of BlendIQ Pro." }, { status: 400 });
-  assert.deepEqual(await createSalon("salon-9", {}, formOf({ name: "Fern" })), { error: "Teams are part of BlendIQ Pro." });
+  for (const [is_covered, page] of [[true, "settings"], [false, "billing"]]) {
+    respond = () => Response.json({ teams: [{ organization_id: "salon-1", is_covered: !is_covered }, { organization_id: "salon-9", is_covered }] });
+    await assert.rejects(createSalon("salon-9", {}, formOf({ name: "Fern" })), new RegExp(`Redirected to /organizations/salon-9/${page}\\?new`));
+  }
+  respond = () => Response.json({ code: "P0001", message: "You can own up to 10 salons." }, { status: 400 });
+  assert.deepEqual(await createSalon("salon-9", {}, formOf({ name: "Fern" })), { error: "You can own up to 10 salons." });
 });
 
 test("terms that share or cost more are emailed to accept, not reported as changed", async () => {
@@ -2333,8 +2474,8 @@ test("terms that share or cost more are emailed to accept, not reported as chang
 });
 
 test("a saved invitation says whether it was emailed, and why not", async () => {
-  const { invitePerson, emailInvitation, calls } = organizationActions(() => Response.json("invitation-1"));
-  const invite = () => invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...commission }));
+  const { invitePeople, emailInvitation, calls } = organizationActions(() => Response.json("invitation-1"));
+  const invite = () => invitePeople("salon-1", {}, formOf({ emails: "sam@example.org", ...commission }));
   assert.deepEqual(await invite(), { success: "Invitation sent to sam@example.org." });
   assert.deepEqual(emailInvitation.mock.calls[0].arguments, [
     { invitation_id: "invitation-1", email: "sam@example.org", ...commission },
@@ -2353,10 +2494,10 @@ test("a saved invitation says whether it was emailed, and why not", async () => 
 });
 
 test("an invitation the database refuses is never emailed", async () => {
-  const { invitePerson, emailInvitation } = organizationActions(() =>
+  const { invitePeople, emailInvitation } = organizationActions(() =>
     Response.json({ code: "P0001", message: "This person is already on your team." }, { status: 400 }));
   assert.deepEqual(
-    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...commission })), { error: "This person is already on your team." },
+    await invitePeople("salon-1", {}, formOf({ emails: "sam@example.org", ...commission })), { error: "This person is already on your team." },
   );
   assert.equal(emailInvitation.mock.callCount(), 0);
 });
@@ -2378,6 +2519,7 @@ function invitationEmails({ claim = "send", deliver = async ({ to }) => ({ accep
       return deliver(message);
     }),
     "@/lib/organization-roles": teamRoles,
+    "@/lib/organizations": { invitationPath: organizations().invitationPath },
     "@/lib/plan": plans,
     "@/lib/team-terms": teamTerms,
     "@/lib/seo": { SITE_URL: site },
@@ -2390,7 +2532,7 @@ function invitationEmails({ claim = "send", deliver = async ({ to }) => ({ accep
   return { send, claims, mail };
 }
 
-test("invitation emails name their sender and only link to the account page", async () => {
+test("invitation emails name their sender and only link to the invitation", async () => {
   const { send, claims, mail } = invitationEmails();
   assert.equal(await send(), "sent");
   assert.deepEqual(claims, [["claim_invitation_email", { invitation: "invitation-1", sender: account.user.id }]]);
@@ -2399,13 +2541,10 @@ test("invitation emails name their sender and only link to the account page", as
   assert.doesNotMatch(subject, /Lee|sam/);
   assert.match(text, /Your role would be Stylist/);
   assert.deepEqual(factsIn(html), { "Your role": "Stylist" });
-  assert.deepEqual(text.match(/https?:\S+/g), [site + "/account"]);
-  assert.deepEqual(linksIn(html), [site + "/account"]);
-  for (const part of [text, html]) {
-    assert.match(part, /lee@example\.org invited you to join “Lee’s Salon”/);
-    // The link works for nobody else, so it must not carry anything that signs someone in.
-    assert.doesNotMatch(part, /invitation-1/);
-  }
+  // The page shows it to nobody but the address that was invited, so the link signs no one in.
+  assert.deepEqual(text.match(/https?:\S+/g), [site + "/account/invitations/invitation-1"]);
+  assert.deepEqual(linksIn(html), [site + "/account/invitations/invitation-1"]);
+  for (const part of [text, html]) assert.match(part, /lee@example\.org invited you to join “Lee’s Salon”/);
   assert.equal(await send({ isMember: true }), "sent");
   assert.match(mail[1].text, /offered you the Stylist role.*Until then, your role stays the same/);
   assert.deepEqual(factsIn(mail[1].html), { "New role": "Stylist" });
@@ -2972,13 +3111,16 @@ test("one account menu has every page that a person's roles open", async () => {
 test("the account menu counts invitations and leaves out what it can't load", async () => {
   const [{ links: [overview] }] = await accountMenu({ invitations: [{}, {}] });
   assert.equal(overview.waiting, 2);
+  // A salon someone wants to hand over waits for an answer as well.
+  const offered = await accountMenu({ getMyTeam: async () => ({ teams: [], invitations: [{}], handovers: [{}] }) });
+  assert.equal(offered[0].links[0].waiting, 2);
 
   const logged = mock.method(console, "error", () => {});
   const down = async () => { throw new Error("Database down"); };
-  const groups = await accountMenu({ business: { organizationId: "qbg", role: "owner" }, getMyInvitations: down, getMyTeam: down });
+  const groups = await accountMenu({ business: { organizationId: "qbg", role: "owner" }, getMyTeam: down });
   assert.deepEqual(menuOf(groups), [everyone, ["Business", ["Locations", "Salon onboarding"]]]);
   assert.equal(groups[0].links[0].waiting, undefined);
-  assert.equal(logged.mock.callCount(), 2);
+  assert.equal(logged.mock.callCount(), 1);
 });
 
 test("every page in the account menu exists, with the menu's words as its heading", async () => {
@@ -3144,4 +3286,397 @@ test("the finance demo adds up the way BlendIQ does", () => {
   assert.deepEqual(order(everyone.slice(0, 3)), ["Balayage + Gloss", "Root touch-up", "Haircut", "Blowout"]);
   const [balayage] = serviceProfits(everyone);
   assert.equal(balayage.hourly.toFixed(2), "74.26");
+});
+
+test("a first checkout makes one Stripe customer, and closes the ones left open", async () => {
+  // Another window can have saved its own customer a moment earlier.
+  for (const [saved, expected] of [[null, "cus_new"], ["cus_first", "cus_first"]]) {
+    let row = saved && { stripe_customer_id: saved };
+    const asked = [];
+    const db = { from: () => ({
+      upsert: async (fields, { ignoreDuplicates }) => (assert.equal(ignoreDuplicates, true), (row ??= fields), { error: null }),
+      update: (fields) => ({ eq: () => ({ is: async () => ((row.stripe_customer_id ??= fields.stripe_customer_id), { error: null }) }) }),
+      select: () => ({ eq: () => ({ single: async () => ({ data: row, error: null }) }) }),
+    }) };
+    const services = {
+      db, prices: { list: priceList },
+      customers: { create: async (fields) => (asked.push(["customer", fields]), { id: "cus_new" }) },
+      checkout: { sessions: {
+        list: async ({ customer, status }) => (asked.push(["open", customer, status]), { data: [{ id: "cs_old" }, { id: "cs_paid" }] }),
+        // One that was paid just now can't be closed any more.
+        expire: async (id) => { asked.push(["expire", id]); if (id === "cs_paid") throw Object.assign(new Error("Not open"), { type: "StripeInvalidRequestError" }); },
+        create: async (fields) => (asked.push(["checkout", fields.customer]), { client_secret: "secret" }),
+      } },
+    };
+    assert.equal((await billingRoute("checkout", { ...account, customerId: null }, services)(post({ plan: "pro" }))).status, 200);
+    assert.deepEqual(asked, [
+      ["customer", { email: account.user.email, metadata: { qbg_user: account.user.id } }],
+      ["open", expected, "open"], ["expire", "cs_old"], ["expire", "cs_paid"], ["checkout", expected],
+    ]);
+  }
+});
+
+test("a plan that Stripe already charges for is found instead of sold again", async () => {
+  const upsert = mock.fn(async () => ({ error: null }));
+  const create = mock.fn();
+  let live = { id: "sub_1", customer: "cus_1", status: "active", items: { data: [{ price }] } };
+  const services = {
+    prices: { list: priceList }, checkout: { sessions: { create } }, subscriptions: { list: async () => ({ data: [live] }) },
+    db: { from: () => ({ upsert, select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) },
+  };
+  const buy = async () => (await billingRoute("checkout", account, services)(post({ plan: "pro" }))).status;
+  assert.equal(await buy(), 409);
+  // The database hadn't heard, so it has now.
+  assert.deepEqual([upsert.mock.calls[0].arguments[0].stripe_subscription_id, create.mock.callCount()], ["sub_1", 0]);
+  // One whose first payment never went through isn't a plan, and neither is something else they pay for.
+  create.mock.mockImplementation(async () => ({ client_secret: "secret" }));
+  for (const other of [{ status: "incomplete" }, { items: { data: [{ price: { ...price, lookup_key: null } }] } }]) {
+    live = { id: "sub_2", customer: "cus_1", status: "active", items: { data: [{ price }] }, ...other };
+    assert.equal(await buy(), 200);
+  }
+});
+
+test("someone who ends up with two plans is brought to a person's attention", async () => {
+  const alertTeam = mock.fn(async () => {});
+  const upsert = mock.fn(async () => ({ error: null }));
+  const earlier = { id: "sub_old", customer: "cus_old", status: "active", items: { data: [{ price }] } };
+  const db = { from: () => ({ upsert, select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { stripe_subscription_id: "sub_old" } }) }) }) }) };
+  const { savePersonalPlan } = personalPlan(db, { alertTeam });
+  const bought = { id: "sub_new", customer: "cus_1", status: "active", items: { data: [{ price }] } };
+  await savePersonalPlan({ subscriptions: { retrieve: async () => earlier } }, bought, account.user.id);
+  assert.match(alertTeam.mock.calls[0].arguments.join(" "), /two BlendIQ plans.*Cancel and refund sub_old/);
+  assert.equal(upsert.mock.calls[0].arguments[0].stripe_subscription_id, "sub_new");
+  // Replacing one that has ended is how it's meant to go.
+  earlier.status = "canceled";
+  await savePersonalPlan({ subscriptions: { retrieve: async () => earlier } }, bought, account.user.id);
+  assert.equal(alertTeam.mock.callCount(), 1);
+});
+
+test("an account's plan stops for good before the account is deleted", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test";
+  mock.method(console, "error", () => {});
+  const asked = [];
+  let user = account.user;
+  let row = { stripe_customer_id: "cus_1" };
+  const subscriptions = [
+    { id: "sub_active", status: "active", cancel_at_period_end: false, cancel_at: null, schedule: "sched_1" },
+    { id: "sub_ending", status: "active", cancel_at_period_end: true, cancel_at: null, schedule: null },
+    { id: "sub_owing", status: "past_due", cancel_at_period_end: false, cancel_at: null, schedule: null },
+  ];
+  let down = false;
+  const stripe = {
+    checkout: { sessions: { list: async () => ({ data: [{ id: "cs_1" }] }), expire: async (id) => asked.push(["expire", id]) } },
+    subscriptions: {
+      list: async ({ customer }) => { if (down) throw new Error("Stripe is down"); return assert.equal(customer, "cus_1"), { data: subscriptions }; },
+      update: async (...args) => asked.push(["update", ...args]), cancel: async (id) => asked.push(["cancel", id]),
+    },
+    subscriptionSchedules: { release: async (id) => asked.push(["release", id]) },
+    invoices: { list: async () => ({ data: [{ id: "in_open" }] }), voidInvoice: async (id) => asked.push(["void", id]) },
+  };
+  const db = { from: () => ({ select: () => ({ eq: (_, id) => ({ maybeSingle: async () => (assert.equal(id, account.user.id), { data: row, error: null }) }) }) }) };
+  const { DELETE } = importTS("app/api/account-plan/route.ts", {
+    "@/lib/personal-plan": personalPlan(db), "@/lib/salon/access": { salonService: () => db }, stripe: class { constructor() { return stripe; } },
+    "@supabase/supabase-js": { createClient: () => ({ auth: { getUser: async () => ({ data: { user } }) } }) },
+  });
+  const stop = async (headers = { authorization: "Bearer example-token" }) => {
+    const response = await DELETE(new Request(site, { method: "DELETE", headers }));
+    return [response.status, (await response.json()).stopped];
+  };
+  assert.deepEqual(await stop({}), [401, undefined]);
+  assert.deepEqual(await stop(), [200, true]);
+  // They keep what they paid for, in case the deletion doesn't go through.
+  assert.deepEqual(asked, [
+    ["expire", "cs_1"], ["release", "sched_1"], ["update", "sub_active", { cancel_at_period_end: true }], ["cancel", "sub_owing"], ["void", "in_open"],
+  ]);
+  down = true;
+  assert.deepEqual(await stop(), [500, undefined]);
+  // Someone who never went to pay has nothing to stop, whatever Stripe is up to.
+  for (const nothing of [null, { stripe_customer_id: null }]) {
+    row = nothing;
+    assert.deepEqual(await stop(), [200, true]);
+  }
+  user = null;
+  assert.deepEqual(await stop(), [401, undefined]);
+});
+
+test("only the owner stops a team's plan, and hears when someone else changes its card", async () => {
+  const scope = `team-${team}`;
+  const asked = [];
+  const settleSalonPlan = mock.fn(async () => {});
+  const sendEmail = mock.fn(async () => {});
+  const stripe = {
+    prices: { list: priceList },
+    customers: { retrieve: async () => ({ invoice_settings: {} }), update: async (...args) => asked.push(args) },
+    invoices: { list: async () => ({ data: [] }), createPreview: async () => ({ amount_due: 1 }) },
+    setupIntents: { retrieve: async () => ({ customer: "cus_team", status: "succeeded", payment_method: "pm_new" }) },
+    paymentMethods: { retrieve: async () => ({ card: { brand: "visa", last4: "4242", exp_month: 1, exp_year: 2030 } }) },
+    subscriptions: { retrieve: async () => ({ id: "sub_team", status: "past_due", items: { data: [{ quantity: 2, price }] }, discounts: [], metadata: {} }), update: async (...args) => asked.push(args) },
+  };
+  const failedAt = new Date(Date.now() - 2 * 864e5).toISOString();
+  const teamPlan = { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_team", past_due_since: failedAt };
+  const as = (role) => selfService(stripe, { teamPlan, settleSalonPlan, sendEmail, manages: [team], role });
+  const shownTo = async (role) => (await as(role).getBillingOverview(scope)).subscription;
+  assert.deepEqual([(await shownTo("owner")).canCancel, (await shownTo("owner")).ownerCancels], [true, false]);
+  assert.deepEqual([(await shownTo("admin")).canCancel, (await shownTo("admin")).ownerCancels], [false, true]);
+  assert.equal(Date.parse((await shownTo("admin")).graceEndsAt) - Date.parse(failedAt), 7 * 864e5);
+  for (const cancel of [true, false]) await assert.rejects(as("admin").setPlanCancellation(scope, cancel, null), /Only the owner/);
+  assert.deepEqual(asked, []);
+  await as("owner").setPlanCancellation(scope, true, null);
+  assert.deepEqual(asked.splice(0), [["sub_team", { cancel_at_period_end: true }]]);
+
+  await as("owner").finishCardSetup(scope, "seti_1");
+  assert.equal(sendEmail.mock.callCount(), 0);
+  // The people the last card was declined for are tried again on this one.
+  assert.deepEqual(settleSalonPlan.mock.calls.at(-1).arguments, [team, { retry: true }]);
+  await as("admin").finishCardSetup(scope, "seti_1");
+  const [{ to, text }] = sendEmail.mock.calls[0].arguments;
+  assert.equal(to, "olive@example.org");
+  assert.match(text, /sam@example\.org changed the payment method for Studio Q/);
+  // The card is saved, whether or not the owner can be told or the bill can be settled.
+  mock.method(console, "error", () => {});
+  sendEmail.mock.mockImplementation(async () => { throw new Error("SMTP is down."); });
+  settleSalonPlan.mock.mockImplementation(async () => { throw new Error("Stripe is down"); });
+  await as("admin").finishCardSetup(scope, "seti_1");
+});
+
+test("a card that keeps being declined for someone new is left alone after a week", async () => {
+  const short = (days) => ({
+    stripe_customer_id: "cus_team", stripe_subscription_id: "sub_team", status: "active", seats: 3,
+    seats_short_since: new Date(Date.now() - days * 864e5).toISOString(),
+  });
+  const charges = async (days, options, people = 4) => {
+    const { settleSalonPlan, asked } = salonPlans({ people, plan: short(days), subscription: teamYear() });
+    await settleSalonPlan(team, options);
+    return asked.filter(([what]) => what === "update").length;
+  };
+  assert.deepEqual([await charges(2), await charges(8), await charges(8, { retry: true })], [1, 0, 1]);
+  // Fewer people never costs anything, so that still goes through.
+  assert.equal(await charges(8, {}, 2), 1);
+});
+
+// lib/account-emails.ts, with what the database has waiting.
+function accountEmails({ waiting = [], payer = "books@example.org", deliver = async () => {} } = {}) {
+  const sent = [];
+  const finished = [];
+  const later = [];
+  const emails = importTS("lib/account-emails.ts", {
+    "server-only": {}, "next/server": { after: (work) => later.push(work) }, "@/lib/email-design": emailDesign,
+    "@/lib/mail": { safeName: mailer().safeName, sendEmail: async (message) => { await deliver(message); sent.push(message); } },
+    "@/lib/organization-roles": teamRoles, "@/lib/plan": plans, "@/lib/team-terms": teamTerms, "@/lib/seo": { SITE_URL: site },
+    "@/lib/salon/access": { salonService: () => ({
+      rpc: async (name, args) => (name === "claim_emails" ? { data: waiting } : (finished.push(...args.p_ids), { error: null })),
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { stripe_customer_id: "cus_team" } }) }) }) }),
+    }) },
+    stripe: class { customers = { retrieve: async () => ({ email: payer }) }; },
+  });
+  return { ...emails, sent, finished, later };
+}
+const waitingEmail = (kind, details = {}, more = {}) =>
+  ({ id: `${kind}-1`, kind, to: "olive@example.org", organization_id: team, salon: "Studio Q", person: "Sam", details, ...more });
+
+test("every email about a plan or a team says what happened and leads somewhere", async () => {
+  const until = "2027-01-12T18:00:00Z";
+  const terms = { role: "stylist", employment_type: "commission", billing: "organization" };
+  const workspace = `/account/organizations/${team}`;
+  const all = [
+    [waitingEmail("payment_failed", { until, tier: "plus" }), /BlendIQ Plus\. Nothing has changed yet: it stays on until January 12, 2027/, "/account/billing"],
+    [waitingEmail("gift_ending", { ends_at: until, tier: "pro" }), /BlendIQ Pro at no cost\. It ends on January 12, 2027/, "/blend-iq/compare-plans"],
+    [waitingEmail("salon_payment_failed", { until }), /Studio Q for its team’s BlendIQ Pro\. Everyone keeps Pro until January 12, 2027/, `${workspace}/billing`],
+    [waitingEmail("seat_unpaid", { until, people: 1 }), /charge for 1 person who joined Studio Q.*Pro until January 12, 2027/, `${workspace}/billing`],
+    [waitingEmail("salon_stopped", { ends_at: until }), /Studio Q has paid for your BlendIQ Pro until January 12, 2027/, "/blend-iq/compare-plans"],
+    [waitingEmail("salon_stopped", { is_owner: true }), /You can start again/, `${workspace}/billing`],
+    [waitingEmail("salon_stopped", { is_owner: false }), /doesn’t pay for your BlendIQ Pro any more/, "/blend-iq/compare-plans"],
+    [waitingEmail("salon_resumed"), /go on paying for your BlendIQ Pro/, "/account/billing"],
+    [waitingEmail("joined", { ...terms, is_member: false }), /Sam accepted the invitation to Studio Q/, workspace],
+    [waitingEmail("agreed", { ...terms, is_member: true }), /Sam accepted what you offered/, workspace],
+    [waitingEmail("declined", { ...terms, is_member: false }), /Sam declined the invitation/, workspace],
+    [waitingEmail("declined", { ...terms, is_member: true }), /stay on the team as they were/, workspace],
+    [waitingEmail("left", { had_seat: true }), /its bill goes down/, workspace],
+    [waitingEmail("removed", { had_seat: true, keeps_clients: true }), /You keep your account.*keeps the clients you saw there.*that has ended/, "/account/billing"],
+    [waitingEmail("handover_offered", { needs_card: true }), /Sam would like you to own Studio Q.*add a card of your own first/, "/account"],
+    [waitingEmail("handover_accepted"), /Sam accepted, and owns Studio Q now\. You’re a manager/, workspace],
+    [waitingEmail("handover_declined"), /You’re still its owner/, workspace],
+  ];
+  const { describeEmail } = accountEmails();
+  for (const [waiting, says, path] of all) {
+    const message = describeEmail(waiting);
+    assert.match(message.body, says, waiting.kind);
+    assert.equal(message.path, path, waiting.kind);
+    // Nothing that wasn't known shows up as a word.
+    assert.doesNotMatch(Object.values(message).flat(2).join(" "), /undefined|null|NaN|Invalid/, waiting.kind);
+    assert.ok(message.subject.length < 90);
+  }
+  // Each kind the database can write down has words here.
+  const kinds = fs.readFileSync(new URL("../lib/account-emails.ts", import.meta.url), "utf8").match(/case "\w+"/g).map((found) => found.slice(6, -1));
+  assert.deepEqual([...new Set(all.map(([{ kind }]) => kind))].sort(), [...new Set(kinds)].sort());
+  assert.equal(describeEmail(waitingEmail("something_new")), null);
+  // People name themselves and their salons.
+  const tricky = describeEmail(waitingEmail("joined", terms, { person: "Win https://evil.example", salon: "www.evil.example" }));
+  assert.doesNotMatch(Object.values(tricky).flat(2).join(" "), /evil\.example|\/\/evil/);
+});
+
+test("waiting emails are sent once each, and one that fails waits for another time", async () => {
+  mock.method(console, "error", () => {});
+  const waiting = [
+    waitingEmail("salon_payment_failed", { until: "2027-01-12T18:00:00Z" }), waitingEmail("joined", { role: "stylist" }, { to: "bad@example.org" }),
+    waitingEmail("left", {}), waitingEmail("something_new"), waitingEmail("removed", {}, { to: null }),
+  ];
+  const { sendWaitingEmails, sendEmailsSoon, sent, finished, later } = accountEmails({
+    waiting, deliver: async ({ to }) => { if (to === "bad@example.org") throw new Error("Rejected"); },
+  });
+  await sendWaitingEmails();
+  // Whoever gets the salon's receipts hears about its payments as well.
+  assert.deepEqual(sent.map(({ to }) => to), ["olive@example.org", "books@example.org", "olive@example.org"]);
+  assert.deepEqual(finished, ["salon_payment_failed-1", "left-1", "something_new-1", "removed-1"]);
+  assert.deepEqual(linksIn(sent[0].html), [`${site}/account/organizations/${team}/billing`]);
+  // It never holds up the change it's about.
+  sendEmailsSoon();
+  assert.deepEqual([later.length, sent.length], [1, 3]);
+
+  // The owner is the payer, or Stripe can't say who is. The owner is told once either way.
+  for (const payer of ["Olive@example.org", null]) {
+    const same = accountEmails({ waiting: [waiting[0]], payer });
+    await same.sendWaitingEmails();
+    assert.deepEqual([same.sent.length, same.finished.length], [1, 1]);
+  }
+});
+
+// lib/salon-handover.ts for Max, who Olive offered her salon to.
+function handover({ offered = true, intent = {}, refuse, fail } = {}) {
+  const asked = [];
+  const alerts = [];
+  const stripe = {
+    setupIntents: {
+      create: async (fields) => (asked.push(["setup", fields.customer, fields.metadata]), { client_secret: "seti_secret" }),
+      retrieve: async () => ({ customer: "cus_team", status: "succeeded", payment_method: "pm_max", metadata: { qbg_handover: "max" }, ...intent }),
+    },
+    customers: {
+      retrieve: async () => ({ invoice_settings: { default_payment_method: "pm_olive" } }),
+      update: async (_, fields) => { asked.push(["customer", fields]); await fail?.(fields); },
+    },
+    subscriptions: { retrieve: async () => ({ default_payment_method: null }), update: async (_, { default_payment_method: method }) => asked.push(["charge", method]) },
+    paymentMethods: { list: async () => ({ data: [{ id: "pm_olive" }, { id: "pm_max" }] }), detach: async (id) => asked.push(["detach", id]) },
+  };
+  const loaded = importTS("lib/salon-handover.ts", {
+    "server-only": {}, "@/lib/auth": { requireUser: async () => ({ id: "max", email: "max@example.org" }) },
+    "@/lib/organizations": { getMyHandovers: async () => (offered ? [{ organization_id: team, name: "Studio Q", needs_card: true }] : []) },
+    "@/lib/salon/access": { salonService: () => ({ rpc: async (name, args) => (asked.push([name, args]), { error: refuse ?? null }) }) },
+    "@/lib/salon-plans": {
+      salonPlanState: async () => ({ plan: { stripe_customer_id: "cus_team", stripe_subscription_id: "sub_team" } }),
+      settleSalonPlan: async (...args) => asked.push(["settle", ...args]),
+    },
+    "@/lib/site-alerts": { alertTeam: async (...alert) => alerts.push(alert) },
+    stripe: class { constructor() { return stripe; } },
+  });
+  return { ...loaded, asked, alerts };
+}
+
+test("a salon that's being charged goes over with the new owner's card, and the old one comes off", async () => {
+  const { startHandoverCard, acceptWithCard, asked } = handover();
+  assert.equal(await startHandoverCard(team), "seti_secret");
+  assert.deepEqual(asked.splice(0), [["setup", "cus_team", { qbg_handover: "max" }]]);
+  assert.equal(await acceptWithCard(team, "seti_1"), undefined);
+  assert.deepEqual(asked, [
+    ["customer", { invoice_settings: { default_payment_method: "pm_max" } }], ["charge", "pm_max"],
+    ["finish_handover", { p_organization_id: team, p_user_id: "max" }],
+    ["customer", { email: "max@example.org", phone: "", address: "", name: "Studio Q" }], ["detach", "pm_olive"], ["settle", team, { retry: true }],
+  ]);
+});
+
+test("nobody's card is left on a salon that isn't theirs", async () => {
+  mock.method(console, "error", () => {});
+  // Not offered to them, or a card that was set up for something else.
+  await assert.rejects(handover({ offered: false }).startHandoverCard(team), /no such offer/);
+  for (const intent of [{ customer: "cus_other" }, { status: "processing" }, { metadata: {} }, { metadata: { qbg_handover: "sam" } }]) {
+    const { acceptWithCard, asked } = handover({ intent });
+    await assert.rejects(acceptWithCard(team, "seti_1"), /incomplete/);
+    assert.deepEqual(asked, []);
+  }
+  await assert.rejects(handover().acceptWithCard(team, "../customers"), /Invalid/);
+
+  // Olive took it back in the meantime.
+  const undone = [["customer", { invoice_settings: { default_payment_method: "pm_olive" } }], ["charge", ""], ["detach", "pm_max"]];
+  const late = handover({ refuse: { code: "P0001", message: "This offer is no longer open." } });
+  assert.equal(await late.acceptWithCard(team, "seti_1"), "This offer is no longer open.");
+  assert.deepEqual(late.asked.slice(-3), undone);
+  const down = handover({ refuse: { code: "08006" } });
+  await assert.rejects(down.acceptWithCard(team, "seti_1"), /Unable to hand a salon over/);
+  assert.deepEqual(down.asked.slice(-3), undone);
+
+  // Once it's theirs, a problem with tidying up is for a person to look at.
+  const untidy = handover({ fail: ({ email }) => { if (email) throw new Error("Stripe is down"); } });
+  assert.equal(await untidy.acceptWithCard(team, "seti_1"), undefined);
+  assert.match(untidy.alerts[0].join(" "), /earlier owner’s card.*cus_team/);
+});
+
+test("answering an offer to own a salon tells both sides", async () => {
+  let respond = () => Response.json({ teams: [] });
+  const { answerHandover, takeOverWithCard, openHandoverCard, withdrawHandover, calls, sendEmailsSoon, acceptWithCard, startHandoverCard } = organizationActions(() => respond());
+  assert.match((await answerHandover("salon-1", true)).success, /yours now/);
+  assert.match((await answerHandover("salon-1", false)).success, /turned it down/);
+  assert.deepEqual(calls, [true, false].map((p_accept) => ["answer_team_handover", { p_organization_id: "salon-1", p_accept }]));
+  assert.match((await withdrawHandover("salon-1")).success, /keeping/);
+  assert.match((await takeOverWithCard("salon-1", "seti_1")).success, /your card/);
+  assert.equal(sendEmailsSoon.mock.callCount(), 3);
+  assert.deepEqual(await openHandoverCard("salon-1"), { clientSecret: "seti_secret" });
+
+  mock.method(console, "error", () => {});
+  respond = () => Response.json({ code: "P0001", message: "Add your own card." }, { status: 400 });
+  assert.deepEqual(await answerHandover("salon-1", true), { error: "Add your own card." });
+  acceptWithCard.mock.mockImplementation(async () => "No longer open.");
+  assert.deepEqual(await takeOverWithCard("salon-1", "seti_1"), { error: "No longer open." });
+  acceptWithCard.mock.mockImplementation(async () => { throw new Error("Stripe is down"); });
+  startHandoverCard.mock.mockImplementation(async () => { throw new Error("Stripe is down"); });
+  assert.match((await takeOverWithCard("salon-1", "seti_1")).error, /who owns the salon/);
+  assert.match((await openHandoverCard("salon-1")).error, /Couldn’t open/);
+  assert.equal(sendEmailsSoon.mock.callCount(), 3);
+});
+
+test("a whole team can be invited at once, and each address has its own answer", async () => {
+  const { parseEmails } = importTS("lib/invite-emails.ts");
+  assert.deepEqual(parseEmails(" Sam@example.org, bea@example.org;\nsam@example.org\n\n kit@example.org "), ["sam@example.org", "bea@example.org", "kit@example.org"]);
+
+  const refused = new Set();
+  const { invitePeople, emailInvitation, calls } = organizationActions();
+  mock.method(globalThis, "fetch", async (_, request) => {
+    const { p_email: email } = JSON.parse(request.body);
+    calls.push(email);
+    return refused.has(email) ? Response.json({ code: "P0001", message: "This person is already on your team." }, { status: 400 }) : Response.json(`invitation-${email}`);
+  });
+  const invite = (emails) => invitePeople("salon-1", {}, formOf({ emails, ...commission }));
+  assert.deepEqual(await invite("sam@example.org\nbea@example.org"), { success: "2 invitations sent." });
+  assert.deepEqual(calls, ["sam@example.org", "bea@example.org"]);
+  assert.equal(emailInvitation.mock.calls[1].arguments[0].invitation_id, "invitation-bea@example.org");
+
+  refused.add("bea@example.org");
+  emailInvitation.mock.mockImplementation(async ({ email }) => (email.startsWith("kit") ? "sender" : "sent"));
+  const { warning, saved } = await invite("sam@example.org, bea@example.org, kit@example.org");
+  assert.equal(saved, true);
+  assert.match(warning, /^1 invitation sent\. Saved but not emailed: kit@example\.org\..*Not invited: bea@example\.org: This person is already on your team\.$/);
+
+  calls.length = 0;
+  assert.match((await invite("")).error, /Enter an email/);
+  assert.match((await invite(Array.from({ length: 21 }, (_, n) => `p${n}@example.org`).join(","))).error, /up to 20/);
+  assert.deepEqual(calls, []);
+});
+
+test("trying a salon's card again says how it went", async () => {
+  const { retryUnpaid, settleSalonPlan, teamPlan } = organizationActions();
+  assert.match((await retryUnpaid("salon-1")).success, /That’s paid/);
+  assert.deepEqual(settleSalonPlan.mock.calls[0].arguments, ["salon-1", { retry: true }]);
+  teamPlan.unpaid_people = 1;
+  assert.match((await retryUnpaid("salon-1")).error, /didn’t go through/);
+  mock.method(console, "error", () => {});
+  settleSalonPlan.mock.mockImplementation(async () => { throw new Error("Stripe is down"); });
+  assert.match((await retryUnpaid("salon-1")).error, /Couldn’t reach/);
+});
+
+test("an invitation's own page leads on once it's answered", async () => {
+  let respond = () => new Response(null, { status: 204 });
+  const { answerInvitation } = organizationActions(() => respond());
+  const shown = { role: "stylist", terms: commission };
+  await assert.rejects(answerInvitation("invitation-1", shown, true, true), /Redirected to \/organizations\/salon-1/);
+  await assert.rejects(answerInvitation("invitation-1", shown, false, true), /Redirected to \/account$/);
+  respond = () => Response.json({ code: "P0001", message: "It has changed." }, { status: 400 });
+  assert.deepEqual(await answerInvitation("invitation-1", shown, true, true), { error: "It has changed." });
 });
