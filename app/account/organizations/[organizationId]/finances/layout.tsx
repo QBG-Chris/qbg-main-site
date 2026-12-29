@@ -1,6 +1,5 @@
-import { requireSection } from "@/lib/organizations";
+import { SectionPage, type SectionLayoutProps } from "@/components/team-workspace/section-page";
 
-export default async function FinancesLayout({ children, params }: { children: React.ReactNode; params: Promise<{ organizationId: string }> }) {
-  await requireSection((await params).organizationId, "finances");
-  return children;
+export default function FinancesLayout(props: SectionLayoutProps) {
+  return <SectionPage section="finances" {...props} />;
 }

@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
-import { isBillingPeriod, isPaidPlan, PLANS, salonCovers } from "@/lib/plan";
+import { describeGiven, givenCovers, isBillingPeriod, isPaidPlan, salonCovers } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { getBillingAccount } from "@/lib/billing";
 import { SITE_URL } from "@/lib/seo";
@@ -35,11 +35,14 @@ export async function POST(req: Request) {
         { status: 409 },
       );
     }
-    if (salonCovers(account.paidBy, plan)) {
+    if (salonCovers(account.paidBy)) {
       return NextResponse.json(
-        { error: `${account.paidBy!.name} already pays for your BlendIQ ${PLANS[account.paidBy!.plan ?? "pro"].name}.` },
+        { error: `${account.paidBy!.name} already pays for your BlendIQ Pro.` },
         { status: 409 },
       );
+    }
+    if (account.given && givenCovers(account.given, plan)) {
+      return NextResponse.json({ error: `${describeGiven(account.given)} There’s nothing to buy.` }, { status: 409 });
     }
     // Without the browser key the payment form cannot load, so don't open a session.
     if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) throw new Error("Stripe is not configured.");

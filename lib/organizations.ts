@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import createClient from "@/app/supabase/server";
 import { getCurrentUser, requireUser } from "@/lib/auth";
 import { managesPeople, type AssignableRole, type OrganizationRole } from "@/lib/organization-roles";
+import type { BillingPeriod } from "@/lib/plan";
 import { canOpen, type SalonSection } from "@/lib/salon-sections";
 import type { StoredTerms } from "@/lib/team-terms";
 
@@ -81,7 +82,7 @@ export type MyPlace = StoredTerms & {
   shares_book: boolean;
   /** Whether clients they see are the salon's as well. */
   keeps_clients?: boolean;
-  /** Whether the owner's Pro opens the salon's pages to everyone on the team. */
+  /** Whether they have Pro, which opens the team's pages. */
   is_covered?: boolean;
   logo_path?: string | null;
   brand_color?: string | null;
@@ -109,7 +110,7 @@ export type OrganizationMember = StoredTerms & {
   name: string;
   email: string | null;
   role: OrganizationRole;
-  /** Whether they have the plan that comes with their place. */
+  /** Whether their Pro has started. */
   has_membership?: boolean | null;
   keeps_clients?: boolean;
   shares_book?: boolean;
@@ -147,11 +148,13 @@ export type TeamPlan = {
   people: number;
   /** Whether the salon pays for the person asking. */
   covers_me?: boolean;
-  plus_seats?: number;
-  pro_seats?: number;
-  /** What the people it pays for cost a month, or will once its billing is on. */
-  monthly_cents?: number;
-  /** What open invitations would add. */
+  /** How many people it pays for, or will once its billing is on. */
+  seats?: number;
+  every?: BillingPeriod;
+  discount_percent?: number;
+  /** What they cost each month or year, with the discount taken off. */
+  cents?: number;
+  /** What open invitations would add to that. */
   invited_cents?: number;
 };
 /** Whether the salon's billing is on, and stays on. */
@@ -167,7 +170,7 @@ export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamP
 
 /** An invitation waiting for the signed-in person. `current_role` is set when they're already a member. */
 export type MyInvitation = StoredTerms & {
-  /** Whether they already pay for as much as the invitation asks for. */
+  /** Whether they have a Pro of their own already. */
   has_plan?: boolean;
   salon_is_paying?: boolean;
   invitation_id: string;
@@ -179,7 +182,8 @@ export type MyInvitation = StoredTerms & {
   invited_by_email: string | null;
 };
 
-const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
+/** Every salon the signed-in person is in, and the invitations waiting for them. */
+export const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
   if (!(await getCurrentUser())) return { teams: [], invitations: [] };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("team_overview");

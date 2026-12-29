@@ -1,12 +1,12 @@
 import { roleLabel, type OrganizationRole } from "@/lib/organization-roles";
-import { formatCents, isPaidPlan, PLANS, type PaidPlan } from "@/lib/plan";
+import { priceOf } from "@/lib/plan";
 import { formText } from "@/lib/utils";
 
 /**
- * The four things a salon chooses for each person on its team. The shared database checks and applies
+ * The three things a salon chooses for each person on its team. The shared database checks and applies
  * them, in BlendIQ's `member_terms` migration. The app has the same choices and words in
  * lib/src/features/team/member_terms.dart, so change them together: accepting an invitation is
- * agreeing to what they say.
+ * agreeing to what they say. Everyone on a team has Pro, whoever pays for it.
  */
 export const EMPLOYMENT_TYPES = ["commission", "booth_renter"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
@@ -18,19 +18,17 @@ export type BillingChoice = (typeof BILLING_CHOICES)[number];
 export type TeamTerms = {
   role: TermRole;
   employment_type: EmploymentType;
-  membership: PaidPlan;
   billing: BillingChoice;
 };
 
-/** The terms as the database adds them to a member or an invitation. All are empty for one from before them. */
+/** The terms as the database adds them to a member or an invitation. Both are empty for one from before them. */
 export type StoredTerms = {
   employment_type?: EmploymentType | null;
-  membership?: PaidPlan | null;
   billing?: BillingChoice | null;
 };
 
 export const STANDARD_TERMS: TeamTerms = {
-  role: "stylist", employment_type: "commission", membership: "plus", billing: "organization",
+  role: "stylist", employment_type: "commission", billing: "organization",
 };
 
 export const EMPLOYMENT: Record<EmploymentType, { label: string; summary: string }> = {
@@ -55,10 +53,10 @@ export const BILLING_LABELS: Record<BillingChoice, string> = { organization: "Or
 const oneOf = <T extends string>(options: readonly T[], value: unknown) => options.find((option) => option === value);
 
 /** The terms of a member or an invitation, or null for one that only has a role. */
-export function termsOf({ role, employment_type, membership, billing }: { role: string } & StoredTerms): TeamTerms | null {
+export function termsOf({ role, employment_type, billing }: { role: string } & StoredTerms): TeamTerms | null {
   // A stylist who rents a booth is stored with a role of their own.
   const shown = oneOf(TERM_ROLES, role === "booth_renter" ? "stylist" : role);
-  return shown && employment_type && membership && billing ? { role: shown, employment_type, membership, billing } : null;
+  return shown && employment_type && billing ? { role: shown, employment_type, billing } : null;
 }
 
 /** Commission is always the salon's to pay for, whatever was chosen before it. */
@@ -69,30 +67,24 @@ export const withRules = (terms: TeamTerms): TeamTerms =>
 export function termsFrom(form: FormData): TeamTerms | null {
   const role = oneOf(TERM_ROLES, formText(form, "role"));
   const employment_type = oneOf(EMPLOYMENT_TYPES, formText(form, "employment_type"));
-  const membership = formText(form, "membership");
   // The choice is locked for commission, and browsers leave a locked field out.
   const billing = employment_type === "commission" ? "organization" : oneOf(BILLING_CHOICES, formText(form, "billing"));
-  return role && employment_type && billing && isPaidPlan(membership) ? { role, employment_type, membership, billing } : null;
+  return role && employment_type && billing ? { role, employment_type, billing } : null;
 }
+
+/** The only membership the database takes for someone on a team. */
+export const TEAM_MEMBERSHIP = "pro";
 
 /** For the database functions that save them. */
-export const termArguments = ({ role, employment_type, membership, billing }: TeamTerms) => ({
-  p_role: role, p_employment_type: employment_type, p_membership: membership, p_billing: billing,
+export const termArguments = ({ role, employment_type, billing }: TeamTerms) => ({
+  p_role: role, p_employment_type: employment_type, p_membership: TEAM_MEMBERSHIP, p_billing: billing,
 });
 
-/** What the salon pays a month for these terms. */
-export const termsCents = ({ membership, billing }: TeamTerms) =>
-  billing === "organization" ? PLANS[membership].month.cents : 0;
-
 /**
- * What the salon pays a month for someone, or will once its billing is on. Someone from before there
- * were terms only counts once it pays, and then has Pro.
+ * Whether the salon pays for someone, or will once its billing is on. Someone from before there were
+ * terms only counts once it pays.
  */
-export function memberCents({ membership, billing }: StoredTerms, isPaying: boolean) {
-  if (billing === "individual") return 0;
-  if (billing === "organization") return PLANS[membership ?? "pro"].month.cents;
-  return isPaying ? PLANS.pro.month.cents : 0;
-}
+export const hasSeat = ({ billing }: StoredTerms, isPaying: boolean) => (billing ? billing === "organization" : isPaying);
 
 /** Whether the salon sees their calendar and sales, and their clients are its own as well. */
 export const sharesBook = ({ role, employment_type }: TeamTerms) => employment_type === "commission" && role !== "front_desk";
@@ -103,10 +95,10 @@ export function placeLabel(row: { role: string } & StoredTerms) {
   return terms ? `${roleLabel(terms.role)} · ${EMPLOYMENT[terms.employment_type].label}` : roleLabel(row.role);
 }
 
-/** "Plus, paid by the salon", or null for someone without a membership. */
-export function membershipLabel({ membership, billing }: StoredTerms, isViewer = false) {
-  if (!membership || !billing) return null;
-  return `${PLANS[membership].name}, ${billing === "organization" ? "paid by the salon" : isViewer ? "you pay for it" : "pays for it themselves"}`;
+/** "Pro, paid by the salon", or null for someone from before there was a choice of who pays. */
+export function membershipLabel({ billing }: StoredTerms, isViewer = false) {
+  if (!billing) return null;
+  return `Pro, ${billing === "organization" ? "paid by the salon" : isViewer ? "you pay for it" : "pays for it themselves"}`;
 }
 
 /** What someone agrees to by accepting these terms. */
@@ -137,17 +129,18 @@ export function agreement(terms: TeamTerms): string[] {
   return [role, "If you have clients and appointments of your own, they stay private."];
 }
 
-/** Who pays for the plan that comes with these terms, for the person taking it on. */
+const proPrice = `${priceOf({ plan: "pro", every: "month" })} a month or ${priceOf({ plan: "pro", every: "year" })} a year`;
+
+/** Who pays for the Pro that everyone on a team needs, for the person joining it. */
 export function billingAgreement(
-  { membership, billing }: TeamTerms, { hasPlan, salonIsPaying }: { hasPlan: boolean; salonIsPaying: boolean },
+  { billing }: TeamTerms, { hasPlan, salonIsPaying }: { hasPlan: boolean; salonIsPaying: boolean },
 ) {
-  const plan = `BlendIQ ${PLANS[membership].name}`;
   if (billing === "organization") {
-    return `The salon pays for your ${plan} while you’re on the team${salonIsPaying ? "" : ", starting once it has set up billing"}. It ends when you leave. A plan you pay for yourself won’t renew if the salon’s covers it.`;
+    return `The salon pays for your BlendIQ Pro while you’re on the team${salonIsPaying ? "" : ". It starts, and the team’s pages open, once the salon has set up billing"}. It ends when you leave. A plan you pay for yourself won’t renew once the salon’s covers it.`;
   }
   return hasPlan
-    ? `You pay for your own ${plan}, and the plan you have now covers it. It stays yours if you leave.`
-    : `You pay for your own ${plan}, ${formatCents(PLANS[membership].month.cents)} a month. You can start it after you join, and it stays yours if you leave.`;
+    ? "You pay for your own BlendIQ Pro, and the plan you have now covers it. It stays yours if you leave."
+    : `You pay for your own BlendIQ Pro, ${proPrice}. The team’s pages open once you’ve started it, which you can do after you join. It stays yours if you leave.`;
 }
 
 /** What a member's place means for their records when they stop being on the team. */

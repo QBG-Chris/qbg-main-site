@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
 import { requireUser } from "@/lib/auth";
+import type { FormResult } from "@/lib/form-result";
 import { emailInvitation, type InvitationEmailResult } from "@/lib/organization-invitations";
 import type { AssignableRole } from "@/lib/organization-roles";
 import {
@@ -11,7 +11,7 @@ import {
 } from "@/lib/organizations";
 import { settleAfterChange } from "@/lib/salon-plans";
 import { callTeam } from "@/lib/team-functions";
-import { BILLING_CHOICES, termArguments, termsFrom, termsOf, withRules, type TeamTerms } from "@/lib/team-terms";
+import { BILLING_CHOICES, TEAM_MEMBERSHIP, termArguments, termsFrom, termsOf, withRules, type TeamTerms } from "@/lib/team-terms";
 import { formText } from "@/lib/utils";
 
 /** Reloads the members either way, since a refusal often means someone else changed them first. */
@@ -31,7 +31,7 @@ const notEmailed: Record<Exclude<InvitationEmailResult, "sent">, string> = {
 };
 const letThemKnow = "Let them know to sign in here or in BlendIQ to accept it.";
 
-const chooseAll = "Choose an employment type, a role, a membership and who pays for it.";
+const chooseAll = "Choose an employment type, a role and who pays for their Pro.";
 
 export async function invitePerson(organizationId: string, _: FormResult, form: FormData): Promise<FormResult> {
   const email = formText(form, "email").toLowerCase();
@@ -49,7 +49,7 @@ export async function invitePerson(organizationId: string, _: FormResult, form: 
     { invitation_id: String(data), email, role: terms?.role ?? role, ...terms }, { ...from, isMember: false },
   );
   if (result === "sent") return { success: `Invitation sent to ${email}.` };
-  return { error: `The invitation is saved, but ${notEmailed[result]}. ${letThemKnow}` };
+  return { warning: `The invitation is saved, but ${notEmailed[result]}. ${letThemKnow}`, saved: true };
 }
 
 export async function withdrawInvitation(organizationId: string, invitationId: string): Promise<FormResult> {
@@ -64,7 +64,7 @@ async function saveTerms(organizationId: string, memberId: string, terms: TeamTe
   if (error) return { error };
   if (data !== "asked") {
     await settleAfterChange(organizationId);
-    return { success: "Saved." };
+    return { success: "Role and plan updated." };
   }
 
   // It shares more of their calendar or has them pay, so it became an invitation for them to answer.
@@ -75,7 +75,7 @@ async function saveTerms(organizationId: string, memberId: string, terms: TeamTe
   const result = offer ? await emailInvitation(offer, { ...from, isMember: true }) : "failed";
   const waiting = "They have to accept this first, because it shares more of their calendar or has them pay for their plan";
   if (result === "sent") return { success: `${waiting}. We’ve emailed them.` };
-  return { error: `${waiting}, but ${notEmailed[result]}. ${letThemKnow}` };
+  return { warning: `${waiting}, but ${notEmailed[result]}. ${letThemKnow}`, saved: true };
 }
 
 export async function changeTerms(
@@ -85,7 +85,7 @@ export async function changeTerms(
   return terms ? saveTerms(organizationId, memberId, terms) : { error: chooseAll };
 }
 
-/** Only the plan and who pays for it, from the billing page. The rest stays as it is now. */
+/** Only who pays for their Pro, from the billing page. The rest stays as it is now. */
 export async function changeSeat(
   organizationId: string, memberId: string, _: FormResult, form: FormData,
 ): Promise<FormResult> {
@@ -96,7 +96,7 @@ export async function changeSeat(
   form.set("role", now.role);
   form.set("employment_type", now.employment_type);
   const terms = termsFrom(form);
-  return terms ? saveTerms(organizationId, memberId, withRules(terms)) : { error: "Choose a plan and who pays for it." };
+  return terms ? saveTerms(organizationId, memberId, withRules(terms)) : { error: "Choose who pays for their Pro." };
 }
 
 /** Whether the salon or the owner pays for the owner's own Pro. */
@@ -115,14 +115,12 @@ export async function removeMember(organizationId: string, memberId: string): Pr
   const { error } = await changeOrganization(organizationId, "remove_team_member", { p_member_id: memberId });
   if (error) return { error };
   await settleAfterChange(organizationId);
-  return { success: "Removed." };
+  return { success: "They’re off the team." };
 }
 
 export async function handOver(organizationId: string, memberId: string): Promise<FormResult> {
   const { error } = await changeOrganization(organizationId, "hand_over_team", { p_member_id: memberId });
   if (error) return { error };
-  // The new owner gets Pro, so the salon may pay for more than before.
-  await settleAfterChange(organizationId);
   return { success: "They’re now the owner." };
 }
 
@@ -156,7 +154,7 @@ export async function answerInvitation(
   const invitation = (await getMyInvitations().catch(() => [])).find((mine) => mine.invitation_id === invitationId);
   const { error } = shown.terms
     ? await callTeam("answer_team_terms", {
-        p_invitation_id: invitationId, p_accept: accept, p_terms: { ...shown.terms, role: shown.role },
+        p_invitation_id: invitationId, p_accept: accept, p_terms: { ...shown.terms, membership: TEAM_MEMBERSHIP, role: shown.role },
       })
     : await callTeam("answer_team_invitation", { p_invitation_id: invitationId, p_role: shown.role, p_accept: accept });
   revalidatePath("/account", "layout");

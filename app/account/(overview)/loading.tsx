@@ -1,6 +1,5 @@
 import { LoadingStatus } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth";
-import { getBusinessDashboardMembership } from "@/lib/business-dashboard";
 import { getMyInvitations, getMyMemberships } from "@/lib/organizations";
 import { mySalonAccount } from "@/lib/salon/access";
 import { AccountCards } from "./account-cards";
@@ -11,16 +10,15 @@ import { AccountCards } from "./account-cards";
  */
 export default async function AccountLoading() {
   const user = await requireUser("/account");
-  const [memberships, dashboardMembership, invitations, salon] = await Promise.all([
+  const [memberships, invitations, salon] = await Promise.all([
     getMyMemberships(),
-    getBusinessDashboardMembership(),
     getMyInvitations().catch(() => null),
     mySalonAccount(user.id).catch(() => null),
   ]);
   return (
     <>
       <LoadingStatus>Loading your account…</LoadingStatus>
-      <AccountCards {...{ memberships, dashboardMembership, invitations, salon }} />
+      <AccountCards {...{ memberships, invitations, salon }} />
     </>
   );
 }

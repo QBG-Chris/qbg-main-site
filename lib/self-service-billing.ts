@@ -1,12 +1,13 @@
 import "server-only";
 import Stripe from "stripe";
 import { getCurrentUser } from "@/lib/auth";
-import { getBillingAccount, type PaidBy } from "@/lib/billing";
+import { getBillingAccount, type GivenPlan, type PaidBy } from "@/lib/billing";
 import { organizationPath, requireOrganizationManager } from "@/lib/organizations";
-import { optionForLookupKey, planForLookupKey, planMoves, type PlanOption, type Seats } from "@/lib/plan";
+import { lessPercent, optionForLookupKey, planMoves, type BillingPeriod, type PlanOption } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
+import { moveAtPeriodEnd } from "@/lib/plan-schedule";
 import { rentCustomer } from "@/lib/salon/rent";
-import { salonPlanState, settleSalonPlan } from "@/lib/salon-plans";
+import { billedDiscount, NEXT_PERIOD, periodOf, salonPlanState, settleSalonPlan } from "@/lib/salon-plans";
 
 /** Someone's own BlendIQ plan, their booth rent and the plan of a team they manage bill separate Stripe customers. */
 export type BillingScope = "blendiq" | "rent" | `team-${string}`;
@@ -32,8 +33,8 @@ export type BillingOverview = {
   subscription: {
     status: string;
     cents: number | null;
-    /** How many people a team's plan covers, by plan. Null for anything else. */
-    seats: Seats | null;
+    /** Who a team's plan covers and what that takes off its price. Null for anything else. */
+    team: { people: number; every: BillingPeriod; percent: number } | null;
     schedule: string | null;
     /** Unix seconds. The last day of service when `ending`, otherwise the next renewal. */
     until: number | null;
@@ -44,10 +45,12 @@ export type BillingOverview = {
     /** Everything still unpaid was due in cash, so no card was declined. */
     owesCash: boolean;
   } | null;
-  /** Their BlendIQ plan and what it can change to. Null for rent, and once the plan has ended. */
+  /** Their BlendIQ plan, or their team's, and what it can change to. Null for rent, and once the plan has ended. */
   plan: PlanChanges | null;
   /** The salon that pays for the person now, when this is their own plan. */
   paidBy: PaidBy | null;
+  /** A plan of their own that they don't pay for, from before or after they had a card here. */
+  given: GivenPlan | null;
   paymentMethod: { label: string; expires: string | null } | null;
   profile: BillingProfile;
   /** `due` is what is still payable, or 0. */
@@ -77,6 +80,7 @@ type Billing = {
   stripe: Stripe;
   customer: string;
   paidBy?: PaidBy | null;
+  given?: GivenPlan | null;
   subscription: () => Promise<Stripe.Subscription | null | undefined>;
 };
 
@@ -95,6 +99,7 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
   let customer: string | null | undefined;
   let subscriptionId: string | null | undefined;
   let paidBy: PaidBy | null = null;
+  let given: GivenPlan | null = null;
   if (team) {
     // Responds 404 to everyone but the team's owner and managers.
     await requireOrganizationManager(team);
@@ -106,6 +111,7 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
     customer = account?.customerId;
     subscriptionId = account?.subscriptionId;
     paidBy = account?.paidBy ?? null;
+    given = account?.given ?? null;
   }
   if (!customer) return null;
   if (!process.env.STRIPE_SECRET_KEY) throw new Error("Billing is not configured.");
@@ -114,8 +120,9 @@ async function myBilling(scope: BillingScope): Promise<Billing | null> {
     stripe,
     customer,
     paidBy,
+    given,
     subscription: async () => (subscriptionId
-      ? stripe.subscriptions.retrieve(subscriptionId, { expand: ["schedule.phases.items.price"] })
+      ? stripe.subscriptions.retrieve(subscriptionId, { expand: ["schedule.phases.items.price", "discounts"] })
       : null),
   };
 }
@@ -185,12 +192,19 @@ function moveNow(subscription: Stripe.Subscription, price: Stripe.Price) {
   };
 }
 
-async function planChanges({ stripe, customer }: Billing, subscription: Stripe.Subscription): Promise<PlanChanges> {
+/** What a plan can move to. Everyone on a team has Pro, so a team's only goes between months and years. */
+function movesFrom(scope: BillingScope, current: PlanOption) {
+  const { now, later } = planMoves(current);
+  const fits = ({ plan }: PlanOption) => !teamOf(scope) || plan === current.plan;
+  return { now: now.filter(fits), later: later.filter(fits) };
+}
+
+async function planChanges(scope: BillingScope, { stripe, customer }: Billing, subscription: Stripe.Subscription): Promise<PlanChanges> {
   const current = planOf(subscription);
   const scheduled = scheduledPlan(subscription);
   const awaitsPayment = Boolean(subscription.pending_update);
   const canChange = subscription.status === "active" && !isEnding(subscription) && !awaitsPayment && !scheduled;
-  const moves = canChange && current ? planMoves(current) : { now: [], later: [] };
+  const moves = canChange && current ? movesFrom(scope, current) : { now: [], later: [] };
   const at = Math.floor(Date.now() / 1000);
   const now = await Promise.all(moves.now.map(async (option) => {
     try {
@@ -227,24 +241,24 @@ export async function getBillingOverview(scope: BillingScope): Promise<BillingOv
   const item = subscription?.items.data[0];
   const recurring = item?.price.recurring;
   const live = isLive(subscription);
-  // A team's plan has an item for Plus and one for Pro. Everything else has only one.
-  const items = subscription?.items.data ?? [];
-  const cents = items.length && items.every(({ price }) => price.unit_amount != null)
-    ? items.reduce((sum, { price, quantity }) => sum + (price.unit_amount ?? 0) * (quantity ?? 1), 0)
+  const team = teamOf(scope) && subscription && item
+    ? { people: item.quantity ?? 0, every: periodOf(subscription), percent: billedDiscount(subscription) }
     : null;
-  const seats: Seats = { plus: 0, pro: 0 };
-  for (const { price, quantity } of items) seats[planForLookupKey(price.lookup_key) ?? "pro"] += quantity ?? 1;
-  const plan = scope === "blendiq" && isLive(subscription) ? await planChanges(billing, subscription) : null;
+  const cents = item?.price.unit_amount != null
+    ? lessPercent(item.price.unit_amount * (item.quantity ?? 1), team?.percent ?? 0)
+    : null;
+  const plan = scope !== "rent" && isLive(subscription) ? await planChanges(scope, billing, subscription) : null;
   const unpaid = invoices.data.filter(({ status }) => status === "open");
   return {
     scope,
     plan,
     paidBy: billing.paidBy ?? null,
+    given: billing.given ?? null,
     subscription: subscription
       ? {
           status: subscription.status,
           cents,
-          seats: teamOf(scope) ? seats : null,
+          team,
           schedule: recurring
             ? recurring.interval_count === 1
               ? `every ${recurring.interval}`
@@ -380,12 +394,15 @@ async function changeablePlan(scope: BillingScope = "blendiq") {
  * "unpaid" when the charge didn't go through: the move then waits for its invoice to be paid, and
  * Stripe drops it after a day.
  */
-export async function changePlan(to: PlanOption, quotedAt: number | null): Promise<"changed" | "scheduled" | "unpaid"> {
-  const { stripe, subscription } = await changeablePlan();
+export async function changePlan(
+  to: PlanOption, quotedAt: number | null, scope: BillingScope = "blendiq",
+): Promise<"changed" | "scheduled" | "unpaid"> {
+  const { stripe, subscription } = await changeablePlan(scope);
+  const team = teamOf(scope);
   const from = planOf(subscription);
   if (subscription.status !== "active" || isEnding(subscription) || subscription.pending_update || !from)
     throw new Error("This plan can’t change right now.");
-  const moves = planMoves(from);
+  const moves = movesFrom(scope, from);
   const includesIt = (options: PlanOption[]) => options.some(({ plan, every }) => plan === to.plan && every === to.every);
   const startsNow = includesIt(moves.now);
   if (!startsNow && !includesIt(moves.later)) throw new Error("This plan can’t change that way.");
@@ -400,34 +417,28 @@ export async function changePlan(to: PlanOption, quotedAt: number | null): Promi
       ...moveNow(subscription, price),
       proration_date: at,
       payment_behavior: "pending_if_incomplete",
+      ...(team && { metadata: { [NEXT_PERIOD]: "" } }),
     });
+    if (team) await settleSalonPlan(team);
     return updated.pending_update ? "unpaid" : "changed";
   }
 
-  await clearSchedule(stripe, subscription);
-  const schedule = await stripe.subscriptionSchedules.create({ from_subscription: subscription.id });
-  try {
-    const [phase] = schedule.phases;
-    const { price: paid, quantity } = phase.items[0];
-    await stripe.subscriptionSchedules.update(schedule.id, {
-      end_behavior: "release",
-      proration_behavior: "none",
-      phases: [
-        { items: [{ price: idOf(paid), quantity }], start_date: phase.start_date, end_date: phase.end_date },
-        { items: [{ price: price.id, quantity: 1 }], duration: { interval: to.every, interval_count: 1 } },
-      ],
-    });
-  } catch (error) {
-    // A schedule without a second phase would only get in the way of later changes.
-    await stripe.subscriptionSchedules.release(schedule.id);
-    throw error;
+  if (team) {
+    // Settling schedules it, with the seats and the discount the team has by then.
+    await stripe.subscriptions.update(subscription.id, { metadata: { [NEXT_PERIOD]: to.every } });
+    await settleSalonPlan(team);
+    return "scheduled";
   }
+  await clearSchedule(stripe, subscription);
+  await moveAtPeriodEnd(stripe, subscription.id, { price: price.id, every: to.every });
   return "scheduled";
 }
 
 /** Stay on the plan they have instead of moving down. */
-export async function keepPlan() {
-  const { stripe, subscription } = await changeablePlan();
+export async function keepPlan(scope: BillingScope = "blendiq") {
+  const { stripe, subscription } = await changeablePlan(scope);
+  // First, so that nothing schedules it again in between.
+  if (teamOf(scope)) await stripe.subscriptions.update(subscription.id, { metadata: { [NEXT_PERIOD]: "" } });
   await clearSchedule(stripe, subscription);
 }
 
@@ -437,7 +448,9 @@ export async function setPlanCancellation(scope: BillingScope, cancel: boolean, 
   // Nobody pays twice. Once the salon has chosen to stop, they can keep their own.
   if (!cancel && paidBy && !paidBy.endsAt) throw new Error("Their salon pays for them.");
   // Stripe doesn't end a plan that has a change scheduled.
-  await clearSchedule(stripe, subscription);
+  const team = teamOf(scope);
+  if (team && subscription.metadata[NEXT_PERIOD]) await keepPlan(scope);
+  else await clearSchedule(stripe, subscription);
   const feedback = (Object.keys(CANCEL_REASONS) as (keyof typeof CANCEL_REASONS)[]).find((key) => key === reason);
   await stripe.subscriptions.update(
     subscription.id,
@@ -448,6 +461,5 @@ export async function setPlanCancellation(scope: BillingScope, cancel: boolean, 
         ? { cancel_at_period_end: false }
         : { cancel_at: "" },
   );
-  const team = teamOf(scope);
   if (team) await settleSalonPlan(team);
 }

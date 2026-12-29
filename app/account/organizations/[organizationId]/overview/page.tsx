@@ -3,7 +3,9 @@ import Link from "next/link";
 import { ChartNoAxesColumn } from "lucide-react";
 import { DashboardSection, EmptyState } from "@/components/business-dashboard/dashboard-ui";
 import { dollars, PageFilter, Stats, Unavailable } from "@/components/team-workspace/workspace-ui";
-import { salonToday } from "@/lib/booth-rentals";
+import { formatRent, salonToday, summarizeLocationRent } from "@/lib/booth-rentals";
+import { getBusinessDashboardContext, getBusinessDashboardMembership } from "@/lib/business-dashboard";
+import { getBusinessLocations, LOCATIONS_PATH } from "@/lib/business-locations";
 import { addDays, setupLeft, type Dashboard, type SalonDetails } from "@/lib/salon-data";
 import { sectionPath } from "@/lib/salon-sections";
 import { readTeam } from "@/lib/team-functions";
@@ -20,12 +22,21 @@ function compare(now: number, before: number, days: number) {
   return change === 0 ? `Same as ${than}` : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than ${than}`;
 }
 
+/** What booth renters owe, for the one business that has its locations on this site. */
+async function boothRent(organizationId: string) {
+  const business = await getBusinessDashboardMembership();
+  if (business?.organizationId !== organizationId || business.role !== "owner") return null;
+  const salons = (await getBusinessLocations(await getBusinessDashboardContext())).filter(({ kind }) => kind === "salon");
+  return salons.length ? summarizeLocationRent(salons) : null;
+}
+
 export default async function OverviewPage({ params, searchParams }: {
   params: Promise<{ organizationId: string }>; searchParams: Promise<{ days?: string }>;
 }) {
   const [{ organizationId }, { days: asked }] = await Promise.all([params, searchParams]);
   const days = PERIODS.find((period) => String(period) === asked) ?? 30;
   const today = salonToday();
+  const rentTotals = boothRent(organizationId).catch((error) => (console.error("Unable to load booth rent.", error), null));
   const loaded = await Promise.all([
     readTeam<Dashboard>("salon_dashboard", { p_organization_id: organizationId, p_from: addDays(today, 1 - days), p_to: today }),
     readTeam<SalonDetails>("salon_details", { p_organization_id: organizationId }),
@@ -35,6 +46,7 @@ export default async function OverviewPage({ params, searchParams }: {
 
   const sales = numbers.services + numbers.retail;
   const left = details ? setupLeft(details) : [];
+  const rent = await rentTotals;
   return (
     <div className="mt-7 space-y-6">
       {left.length > 0 && (
@@ -59,6 +71,15 @@ export default async function OverviewPage({ params, searchParams }: {
         { label: "Canceled", value: numbers.canceled, detail: `${numbers.no_shows === 1 ? "1 client" : `${numbers.no_shows} clients`} didn’t show up` },
         { label: "Online requests", value: numbers.requests, detail: "Waiting for their stylist" },
       ]} />
+      {rent && (
+        <Link href={LOCATIONS_PATH} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-xl border border-border bg-card p-4 hover:border-primary/45">
+          <span className="font-semibold">Booth rent</span>
+          <span className="text-sm tabular-nums">
+            {formatRent(rent.outstanding_cents)} outstanding
+            {rent.overdue_cents > 0 && <span className="font-medium text-destructive"> · {formatRent(rent.overdue_cents)} overdue</span>}
+          </span>
+        </Link>
+      )}
       <DashboardSection id="performance" title="Performance" description="From books that are shared with the salon, before tips, sales tax and refunds.">
         {numbers.people.length ? (
           <ul className="divide-y divide-border text-sm">

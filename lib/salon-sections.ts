@@ -6,16 +6,16 @@ import type { StoredTerms } from "@/lib/team-terms";
  * so this only decides what to offer.
  */
 export const SALON_SECTIONS = [
-  { id: "overview", label: "Overview" },
-  { id: "team", label: "Team" },
-  { id: "calendar", label: "Calendar" },
-  { id: "clients", label: "Clients" },
-  { id: "services", label: "Services" },
-  { id: "messaging", label: "Messaging" },
-  { id: "inventory", label: "Inventory" },
-  { id: "finances", label: "Finances" },
-  { id: "billing", label: "Billing" },
-  { id: "settings", label: "Settings" },
+  { id: "overview", label: "Overview", about: "How the salon is doing, and what’s left to set up." },
+  { id: "team", label: "Team", about: "Who works here, what they can do and who you’ve invited." },
+  { id: "calendar", label: "Calendar", about: "Everyone’s day, side by side." },
+  { id: "clients", label: "Clients", about: "The salon’s clients, with their visits." },
+  { id: "services", label: "Services", about: "What clients can book, with prices and lengths." },
+  { id: "messaging", label: "Messaging", about: "The automatic texts clients get, and what they say." },
+  { id: "inventory", label: "Inventory", about: "The salon’s own backbar and retail stock." },
+  { id: "finances", label: "Finances", about: "Sales, commission and booth rent." },
+  { id: "billing", label: "Billing", about: "The BlendIQ plans the salon pays for, with its card and invoices." },
+  { id: "settings", label: "Settings", about: "Business details, branding, hours and booking policies." },
 ] as const;
 export type SalonSection = (typeof SALON_SECTIONS)[number]["id"];
 

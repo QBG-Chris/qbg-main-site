@@ -2,15 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
 import { requireUser } from "@/lib/auth";
 import { isDashboardId, isRentalDate, parseRentAmount, salonToday } from "@/lib/booth-rentals";
+import type { FormResult } from "@/lib/form-result";
 import { organizationPath } from "@/lib/organizations";
 import {
   plainText, RENT_METHODS, templateProblem, TEXT_KINDS, TEXT_TEMPLATES, WEEKDAYS, type SalonDetails,
 } from "@/lib/salon-data";
 import { callTeam } from "@/lib/team-functions";
 import { formText } from "@/lib/utils";
+
+const SAVED = {
+  business: "Business information saved.", location: "Location saved.", branding: "Brand color saved.", hours: "Business hours saved.",
+  policies: "Booking policies saved.",
+};
 
 /**
  * Changes to a salon's workspace. The database checks the signed-in person's role in each of these
@@ -46,7 +51,7 @@ const day = (form: FormData, name: string) => {
 // Settings ------------------------------------------------------------------
 
 export async function saveDetails(
-  organizationId: string, part: "business" | "location" | "branding" | "hours" | "policies", _: FormResult, form: FormData,
+  organizationId: string, part: keyof typeof SAVED, _: FormResult, form: FormData,
 ): Promise<FormResult> {
   const text = (...names: string[]) => Object.fromEntries(names.map((name) => [name, formText(form, name)]));
   let changes: Record<string, unknown>;
@@ -88,7 +93,7 @@ export async function saveDetails(
     default:
       return { error: "Choose what to change." };
   }
-  return change(organizationId, "save_salon_details", { p_changes: changes }, "Saved.");
+  return change(organizationId, "save_salon_details", { p_changes: changes }, SAVED[part]);
 }
 
 /** The browser uploads the logo to the person's own folder first. The database only takes one from there. */
@@ -112,7 +117,7 @@ export async function saveTexts(organizationId: string, _: FormResult, form: For
       sends_texts: checked(form, "sends_texts"),
       text_kinds: Object.fromEntries(TEXT_KINDS.filter(({ id }) => !checked(form, id)).map(({ id }) => [id, false])),
     },
-  }, "Saved.");
+  }, "Automatic texts saved.");
 }
 
 export async function saveTemplate(organizationId: string, id: string, _: FormResult, form: FormData): Promise<FormResult> {
@@ -129,7 +134,7 @@ export async function saveTemplate(organizationId: string, id: string, _: FormRe
   const others = Object.fromEntries(Object.entries((data as SalonDetails).text_templates ?? {}).filter(([one]) => one !== id));
   return change(organizationId, "save_salon_details", {
     p_changes: { text_templates: usesStandard ? others : { ...others, [id]: text } },
-  }, usesStandard ? "This text uses the default wording." : "Saved.");
+  }, `${template.label} ${usesStandard ? "uses the default wording." : "text saved."}`);
 }
 
 // Services ------------------------------------------------------------------
@@ -148,11 +153,11 @@ export async function saveService(organizationId: string, serviceId: string, _: 
       for_everyone: checked(form, "for_everyone"),
     },
     p_people: form.getAll("people").filter((id) => typeof id === "string" && isDashboardId(id)),
-  }, "Saved.");
+  }, `${formText(form, "name")} saved.`);
 }
 
 export async function deleteService(organizationId: string, serviceId: string): Promise<FormResult> {
-  return change(organizationId, "delete_salon_service", { p_service_id: serviceId }, "Deleted.");
+  return change(organizationId, "delete_salon_service", { p_service_id: serviceId }, "Service deleted.");
 }
 
 // Inventory -----------------------------------------------------------------
@@ -168,18 +173,18 @@ export async function saveStock(organizationId: string, itemId: string, _: FormR
       // Only counts for a new product. After that it goes up and down with `changeStock`.
       quantity: quantity ?? 0, low_at: lowAt, cost_cents: cents(cost ?? null), price_cents: cents(price ?? null),
     },
-  }, "Saved.");
+  }, `${formText(form, "name")} saved.`);
 }
 
 export async function changeStock(organizationId: string, itemId: string, _: FormResult, form: FormData): Promise<FormResult> {
   const amount = number(form, "amount", { min: 0.01 });
   if (!amount) return { error: "Enter how many." };
   const takes = formText(form, "direction") === "take";
-  return change(organizationId, "change_salon_stock", { p_item_id: itemId, p_change: takes ? -amount : amount }, "Updated.");
+  return change(organizationId, "change_salon_stock", { p_item_id: itemId, p_change: takes ? -amount : amount }, takes ? `Took ${amount} out.` : `Put ${amount} in.`);
 }
 
 export async function deleteStock(organizationId: string, itemId: string): Promise<FormResult> {
-  return change(organizationId, "delete_salon_stock", { p_item_id: itemId }, "Deleted.");
+  return change(organizationId, "delete_salon_stock", { p_item_id: itemId }, "Product deleted.");
 }
 
 // Finances ------------------------------------------------------------------
@@ -191,7 +196,7 @@ export async function saveCommission(organizationId: string, memberId: string, _
   if (!from) return { error: "Choose the day it starts." };
   return change(organizationId, "set_commission", {
     p_member_id: memberId, p_service_percent: service, p_retail_percent: retail, p_starts_on: from,
-  }, "Saved.");
+  }, "Commission rate saved.");
 }
 
 export async function saveRent(organizationId: string, memberId: string, _: FormResult, form: FormData): Promise<FormResult> {
@@ -204,7 +209,7 @@ export async function saveRent(organizationId: string, memberId: string, _: Form
   if (!from) return { error: "Choose the day it’s first due." };
   return change(organizationId, "set_booth_rent", {
     p_member_id: memberId, p_amount_cents: amount, p_every: every, p_starts_on: from,
-  }, "Saved.");
+  }, "Booth rent saved.");
 }
 
 export async function recordRent(
@@ -214,11 +219,11 @@ export async function recordRent(
   const method = RENT_METHODS.find((one) => one === formText(form, "method")) ?? null;
   return change(organizationId, "record_booth_rent", {
     p_user_id: userId, p_due_on: dueOn, p_paid_on: paidOn, p_method: method,
-  }, "Marked as paid.");
+  }, "Rent marked as paid.");
 }
 
 export async function undoRent(organizationId: string, userId: string, dueOn: string): Promise<FormResult> {
   return change(organizationId, "record_booth_rent", {
     p_user_id: userId, p_due_on: dueOn, p_paid_on: null, p_method: null,
-  }, "Marked as not paid.");
+  }, "Rent marked as not paid.");
 }

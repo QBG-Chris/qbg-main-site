@@ -54,7 +54,7 @@ export function OnboardingForm({ locations, locationId, owner, onOptimistic }: {
               </select>
             </label>
             {!locations.length && <p className="col-span-2 text-muted-foreground">
-              {owner ? <Link href="/account/dashboard" className="underline">Set up a salon in Locations first.</Link>
+              {owner ? <Link href="/account/dashboard/locations" className="underline">Set up a salon in Locations first.</Link>
                 : "Ask an owner to add a salon location first."}
             </p>}
             <p className="col-span-2 font-normal text-muted-foreground">

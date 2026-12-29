@@ -5,15 +5,14 @@ export type BillingPeriod = (typeof BILLING_PERIODS)[number];
 /**
  * The BlendIQ plans people pay for, lowest first. Each needs USD prices in Stripe with these lookup
  * keys and amounts, on a product of its own. A year without an amount isn't sold (`offersYearly`).
- * The app's plan screen has the same monthly prices and features, in
- * lib/src/widgets/subscription_gate.dart. /blend-iq/compare-plans lists every feature, from
- * plan-comparison.ts.
+ * The app's plan screen has the same prices and features, in lib/src/widgets/subscription_gate.dart.
+ * /blend-iq/compare-plans lists every feature, from plan-comparison.ts.
  */
 export const PLANS = {
   plus: {
     name: "Plus",
     month: { lookupKey: "plus-monthly", cents: 899 },
-    year: { lookupKey: "plus-yearly", cents: null as number | null },
+    year: { lookupKey: "plus-yearly", cents: 8999 as number | null },
     features: [
       "Everything in Free",
       "10,000 client photos",
@@ -29,13 +28,13 @@ export const PLANS = {
   pro: {
     name: "Pro",
     month: { lookupKey: "pro-monthly", cents: 1899 },
-    year: { lookupKey: "pro-yearly", cents: null as number | null },
+    year: { lookupKey: "pro-yearly", cents: 18999 as number | null },
     features: [
       "Everything in Plus",
       "Unlimited client photos",
       "Share your book with anyone you like",
       "Teams and Team Calendar",
-      "Salon-paid memberships",
+      "Salon-paid memberships, with up to 20% off",
       "Unlimited appointment texts and reminders",
       "Automatic waitlist texts",
       "Booking page without “Powered by BlendIQ”",
@@ -43,12 +42,26 @@ export const PLANS = {
   },
 } as const;
 
-/** The salon that pays for someone's plan. `endsAt` is set once it has chosen to stop. */
-export type PaidBy = { name: string; endsAt: string | null; plan?: PaidPlan };
+/** The salon that pays for someone's Pro. `endsAt` is set once it has chosen to stop. */
+export type PaidBy = { name: string; endsAt: string | null };
 
-/** Whether a salon already gives someone as much as `plan`. A salon that pays for Plus leaves room for a Pro of their own. */
-export const salonCovers = (paidBy: PaidBy | null | undefined, plan: PaidPlan) =>
-  Boolean(paidBy && !paidBy.endsAt && ((paidBy.plan ?? "pro") === "pro" || plan === "plus"));
+/** Whether a salon leaves someone nothing to buy. Everyone on a team has Pro. */
+export const salonCovers = (paidBy: PaidBy | null | undefined) => Boolean(paidBy && !paidBy.endsAt);
+
+/**
+ * A paid plan someone has that wasn't bought here, such as a gifted or beta one. Stripe knows nothing
+ * about it, so there's no bill to manage. `endsAt` is when they go back to Free, or null for never.
+ */
+export type GivenPlan = { plan: PaidPlan; endsAt: string | null };
+
+/** Whether a given plan leaves someone nothing to buy. One that ends can be replaced before it does. */
+export const givenCovers = (given: GivenPlan | null | undefined, plan: PaidPlan) =>
+  Boolean(given && !given.endsAt && (given.plan === "pro" || plan === "plus"));
+
+/** "You have BlendIQ Pro until January 1, 2027, at no cost." */
+export const describeGiven = ({ plan, endsAt }: GivenPlan) =>
+  `You have BlendIQ ${PLANS[plan].name}${endsAt ? ` until ${givenDay.format(new Date(endsAt))},` : ""} at no cost.`;
+const givenDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
 
 export const FREE_FEATURES = [
   "Level Calculator and Formula Selector",
@@ -123,17 +136,25 @@ export function yearlySaving(plan: PaidPlan) {
   return cents > 0 ? dollars.format(cents / 100) : null;
 }
 
-/** How many people a salon pays for, by plan. It pays by the month. */
-export type Seats = Record<PaidPlan, number>;
-
-export const hasSeats = (seats: Seats) => PAID_PLANS.some((plan) => seats[plan] > 0);
-
-export const seatCents = (seats: Seats) =>
-  PAID_PLANS.reduce((cents, plan) => cents + PLANS[plan].month.cents * seats[plan], 0);
-
 export const formatCents = (cents: number) => dollars.format(cents / 100);
 
-/** "2 Plus at $8.99 and 1 Pro at $18.99", or an empty string for nobody. */
-export const describeSeats = (seats: Seats) =>
-  new Intl.ListFormat("en-US").format(PAID_PLANS.filter((plan) => seats[plan] > 0)
-    .map((plan) => `${seats[plan]} ${PLANS[plan].name} at ${monthlyPrice(plan)}`));
+/**
+ * What a salon saves, as a percentage of its whole bill: 2% for each person it pays for, up to 20%.
+ * People who pay for themselves don't count. The database and the app have the same rule, in
+ * BlendIQ's `team_pricing` migration and lib/src/features/team/team_price.dart.
+ */
+export const TEAM_DISCOUNT = { each: 2, most: 20 } as const;
+export const teamDiscount = (people: number) => Math.min(people * TEAM_DISCOUNT.each, TEAM_DISCOUNT.most);
+
+/** Takes a percentage off, to the nearest cent. */
+export const lessPercent = (cents: number, percent: number) => cents - Math.round((cents * percent) / 100);
+
+/** What a salon pays each time for this many people's Pro, with its discount taken off. */
+export const teamCents = (people: number, every: BillingPeriod) =>
+  lessPercent((PLANS.pro[every].cents ?? 0) * people, teamDiscount(people));
+
+/** "4 people at $18.99, less 8%", or an empty string for nobody. */
+export const describeTeam = (people: number, every: BillingPeriod, percent = teamDiscount(people)) =>
+  people === 0 ? "" : `${countPeople(people)} at ${priceOf({ plan: "pro", every })}${percent ? `, less ${percent}%` : ""}`;
+
+export const countPeople = (people: number) => (people === 1 ? "1 person" : `${people} people`);

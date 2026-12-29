@@ -58,7 +58,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
       },
       {
         name: "Booking page looks",
-        detail: "Complete styles, with their own fonts, shapes and background. Each comes in light and dark.",
+        detail: "Complete styles, with their own fonts, shapes and background. Each comes in your own theme and colors.",
         values: ["2", "All 6", "All 6"],
       },
       {
@@ -80,7 +80,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
     rows: [
       {
         name: "Confirmations and changes",
-        detail: "Email from BlendIQ or text from your own phone, already written for you. With Pro, BlendIQ texts them itself.",
+        detail: "Automatically Email from BlendIQ or let it form a text for you to send yourself. With Pro, BlendIQ texts them itself.",
         values: ["You send", "You send", "Automatic"],
       },
       {
@@ -128,7 +128,7 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
         values: onlyPro,
       },
       { name: "Team sales", detail: "Owners and managers see totals for each stylist who shares their book.", values: onlyPro },
-      { name: "Salon-paid memberships", detail: "Choose Plus or Pro for each person, and whether the salon or they pay for it.", values: onlyPro },
+      { name: "Salon-paid memberships", detail: "Pay for your team’s Pro in one bill, with 2% off for each person, up to 20%.", values: onlyPro },
     ],
   },
   {

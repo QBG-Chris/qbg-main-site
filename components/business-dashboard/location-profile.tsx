@@ -17,7 +17,7 @@ export function LocationProfile({ location: saved, children }: { location?: Busi
   return (
     <>
       <PageHeader
-        eyebrow="Location dashboard"
+        eyebrow="Location"
         title={location?.name ?? <Skeleton className="w-52" />}
         badge={location
           ? <Badge variant="secondary">{location.kind === "salon" ? "Salon" : "Location"}</Badge>

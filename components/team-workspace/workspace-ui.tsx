@@ -19,7 +19,7 @@ export function Unavailable({ refusal, organizationId }: { refusal?: string; org
   return (
     <div role="alert" className="mt-7 space-y-3 rounded-xl border border-border bg-muted/40 p-5 text-sm">
       <p className="font-medium">
-        {needsPro ? "The salon’s owner needs BlendIQ Pro to open this." : refusal ?? "This is temporarily unavailable. Refresh to try again."}
+        {needsPro ? "You need BlendIQ Pro to open this." : refusal ?? "This is temporarily unavailable. Refresh to try again."}
       </p>
       {needsPro && (
         <Link href={organizationId ? `/account/organizations/${organizationId}/billing` : "/blend-iq/go-pro?plan=pro"} className="font-medium text-primary hover:underline">
@@ -74,6 +74,21 @@ export function Stepper({ label, previous, next, unit }: { label: string; previo
       )}
     </div>
   );
+}
+
+/** One change to make to something in a list. Panels in the same group open one at a time. */
+export function Panel({ group, label, children }: { group: string; label: ReactNode; children: ReactNode }) {
+  return (
+    <details name={group} className="min-w-0 open:w-full">
+      <summary className="cursor-pointer py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground">{label}</summary>
+      <div className="space-y-4 pb-2 wrap-anywhere">{children}</div>
+    </details>
+  );
+}
+
+/** Holds a row's panels side by side until one opens. */
+export function Panels({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-start gap-x-5">{children}</div>;
 }
 
 /** A yes or no that goes along with a form. */

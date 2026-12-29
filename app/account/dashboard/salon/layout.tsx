@@ -2,10 +2,12 @@ import { PageHeader } from "@/components/business-dashboard/dashboard-ui";
 import { requireSalonManager } from "@/lib/salon/access";
 
 export default async function SalonOnboardingLayout({ children }: { children: React.ReactNode }) {
-  await requireSalonManager();
+  const { membership } = await requireSalonManager();
   return (
     <>
-      <PageHeader eyebrow="Salon onboarding" title="Stylists &amp; booth renters" />
+      <PageHeader eyebrow={membership.organizationName} title="Salon onboarding">
+        <p className="mt-2 text-muted-foreground">Give stylists and booth renters a login for the salon portal. People who use BlendIQ are under Team.</p>
+      </PageHeader>
       {children}
     </>
   );

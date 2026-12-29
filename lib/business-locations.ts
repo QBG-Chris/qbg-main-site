@@ -15,7 +15,8 @@ const LOCATION_FIELDS =
 const RENTER_FIELDS =
   "id, name, booth, email, phone, status, notes, outstanding_cents, overdue_cents";
 
-export const locationPath = (id: string) => `${BUSINESS_DASHBOARD_PATH}/locations/${id}`;
+export const LOCATIONS_PATH = `${BUSINESS_DASHBOARD_PATH}/locations`;
+export const locationPath = (id: string) => `${LOCATIONS_PATH}/${id}`;
 export const renterPath = (locationId: string, renterId: string) =>
   `${locationPath(locationId)}/renters/${renterId}`;
 
@@ -92,19 +93,6 @@ export function getBusinessLocations({ supabase, organizationId }: DashboardCont
         .returns<BusinessLocation[]>(),
     "Unable to load business locations.",
   );
-}
-
-/** Just enough to link to each location, without adding up its rent. */
-export async function getLocationNames({ supabase, organizationId }: DashboardContext) {
-  const { data, error } = await supabase
-    .from("business_locations")
-    .select("id, name, kind")
-    .eq("organization_id", organizationId)
-    .order("name")
-    .order("id")
-    .returns<Pick<BusinessLocation, "id" | "name" | "kind">[]>();
-  if (error) throw new Error("Unable to load business locations.", { cause: error });
-  return data;
 }
 
 export function getBoothRenters({ supabase, organizationId, location }: Awaited<ReturnType<typeof requireBusinessLocation>>) {

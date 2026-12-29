@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { BillingManager } from "@/components/billing/billing-manager";
 import { getOrganizationPeople, getTeamPlan, isPaying, requireOrganizationManager } from "@/lib/organizations";
-import { formatCents } from "@/lib/plan";
-import { isBilled, salonPlanState, seatsOf } from "@/lib/salon-plans";
+import { isBilled, salonPlanState } from "@/lib/salon-plans";
 import { getBillingOverview } from "@/lib/self-service-billing";
-import { memberCents } from "@/lib/team-terms";
+import { hasSeat } from "@/lib/team-terms";
 import { Memberships } from "./memberships";
 import { PayForTeam } from "./pay-for-team";
 
@@ -29,21 +28,19 @@ export default async function TeamBillingPage({ params }: { params: Promise<{ or
   const [state, people, plan] = loaded ?? [];
   const payments = await billing;
   if (!state || !people) return <p role="alert" className="mt-7">Billing is temporarily unavailable. Refresh to try again.</p>;
-  // Turning it on pays for people from before there were terms as well, each with Pro.
-  const covered = people.members.filter((member) => memberCents(member, true) > 0);
-  const namesOf = (tier: "plus" | "pro") => covered.filter(({ membership: has }) => (has ?? "pro") === tier).map(({ name }) => name);
   return (
     <div className="mt-7 max-w-3xl space-y-6">
       {!isBilled(state.plan) && (
-        <PayForTeam organizationId={organizationId} seats={seatsOf(state)} names={{ plus: namesOf("plus"), pro: namesOf("pro") }} />
+        <PayForTeam
+          organizationId={organizationId} people={state.people}
+          // Turning it on pays for people from before there were terms as well.
+          names={people.members.filter((member) => hasSeat(member, true)).map(({ name }) => name)}
+        />
       )}
       <Memberships
-        members={people.members} organizationId={organizationId} paying={isPaying(plan ?? null)}
+        members={people.members} organizationId={organizationId} plan={plan ?? null} paying={isPaying(plan ?? null)}
         viewer={{ userId: user.id, role: membership.role }}
       />
-      {!!plan?.invited_cents && (
-        <p className="text-sm text-muted-foreground">Open invitations would add {formatCents(plan.invited_cents)} a month.</p>
-      )}
       {/* Once they've paid before, their invoices stay here. */}
       {payments?.subscription && <BillingManager billing={payments} />}
       {payments === undefined && isBilled(state.plan) && (

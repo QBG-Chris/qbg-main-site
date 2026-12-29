@@ -5,7 +5,7 @@ export default async function SalonPortalLayout({ children }: { children: React.
   const { account } = await requireSalonAccount();
   return (
     <>
-      <PageHeader eyebrow="Salon portal" title={`Welcome, ${account.first_name}`} />
+      <PageHeader eyebrow={`Welcome, ${account.first_name}`} title="Salon portal" />
       <div className="mt-7 max-w-3xl space-y-6">{children}</div>
     </>
   );

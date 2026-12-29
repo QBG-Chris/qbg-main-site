@@ -5,6 +5,7 @@ import FocusAreaCards from "@/components/marketing/focus-area-cards";
 import BookAClassSelector from "@/components/home/BookAClass";
 import DemoGrid from "@/components/home/demo-grid";
 import VideoBanner from "@/components/home/VideoHeader";
+import CyclingWord from "@/components/motion/cycling-word";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { monthlyPrice } from "@/lib/plan";
@@ -17,6 +18,9 @@ export const metadata = createPageMetadata({
     "Practical beauty education, professional development, and salon technology for beauty professionals, educators, schools, and apprentices.",
   path: "/",
 });
+
+/** What BlendIQ is without. The first one is what search engines and screen readers get. */
+const WITHOUT = ["clutter.", "headache.", "high price tag.", "add-ons.", "guess work."];
 
 export default function Home() {
   return (
@@ -128,10 +132,10 @@ export default function Home() {
               <Badge variant="outline" className="ml-1">In beta</Badge>
             </div>
             <h2 className="qbg-heading mt-6">
-              Salon software without the clutter.
+              Salon software without the <CyclingWord words={WITHOUT} className="text-primary" />
             </h2>
             <p className="mt-5 text-lg leading-8 text-pretty text-muted-foreground">
-              Take bookings, keep every client’s formulas and see what you really earn, all in one app.
+              Take bookings, send reminders, keep every client’s formulas and see what you really earn.
             </p>
             <p className="mt-4 text-lg leading-8 text-pretty text-muted-foreground">
               <strong className="font-semibold text-foreground">Start free, and stay free as long as you like.</strong>{" "}

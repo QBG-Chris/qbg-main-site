@@ -1,141 +1,92 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Building2, CreditCard, LayoutDashboard } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
+import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { getBillingAccount } from "@/lib/billing";
-import { BUSINESS_DASHBOARD_PATH } from "@/lib/business-dashboard";
 import { managesPeople, roleLabel } from "@/lib/organization-roles";
 import { organizationPath, type MyInvitation, type OrganizationMembership } from "@/lib/organizations";
-import { PLANS } from "@/lib/plan";
+import { describeGiven } from "@/lib/plan";
 import { PORTAL_PATH, type SalonAccount } from "@/lib/salon/access";
 import { sectionPath } from "@/lib/salon-sections";
 import { formatRole } from "@/lib/utils";
 import { InvitationList } from "./invitation-list";
 
-const memberSince = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
+type Billing = Awaited<ReturnType<typeof getBillingAccount>>;
 
-export function AccountCards({ salon, dashboardMembership, memberships, invitations, billing }: {
+/** A whole row that opens something. */
+function RowLink({ href, title, detail, badge }: { href: string; title: string; detail: string; badge: string }) {
+  return (
+    <li>
+      <Link href={href} className="group flex min-h-16 items-center gap-3 rounded-lg py-3 focus-visible:outline-2 focus-visible:outline-ring">
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          <span className="block font-semibold group-hover:text-primary">{title}</span>
+          <span className="block text-sm text-muted-foreground">{detail}</span>
+        </span>
+        <Badge variant="secondary">{badge}</Badge>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
+function planSummary(billing: Billing | undefined) {
+  if (billing === undefined) return <Skeleton className="w-64" />;
+  if (!billing) return "Temporarily unavailable. Please try again later.";
+  if (billing.paidBy) return `${billing.paidBy.name} pays for your BlendIQ Pro.`;
+  if (billing.given) return describeGiven(billing.given);
+  return billing.customerId ? "Change your plan or card, and see your invoices." : "You’re on BlendIQ Free.";
+}
+
+/** What needs an answer comes first, then the way into each place this person belongs to. */
+export function AccountCards({ salon, memberships, invitations, billing }: {
   salon: SalonAccount | null;
-  dashboardMembership: OrganizationMembership | null;
   memberships: OrganizationMembership[];
   /** Null when they could not be loaded. */
   invitations: MyInvitation[] | null;
   /** Undefined while loading. Null when billing could not be reached. */
-  billing?: Awaited<ReturnType<typeof getBillingAccount>>;
+  billing?: Billing;
 }) {
   return (
-    <div className="mt-7 space-y-6">
-      {salon && (
-        <Card className="bg-primary/5 ring-primary/25">
-          <CardHeader>
-            <CardTitle>Salon portal <Badge variant="outline">{formatRole(salon.role)}</Badge></CardTitle>
-            <CardDescription>
-              {salon.role === "booth_renter" ? "Review your contract, set up booth rent or manage your payments." : "View your salon profile."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild size="lg">
-              <Link href={PORTAL_PATH}>Open salon portal <ArrowRight data-icon="inline-end" /></Link>
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-      {dashboardMembership && (
-        <Card className="bg-primary/5 ring-primary/25">
-          <CardHeader>
-            <span className="mb-2 flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <LayoutDashboard />
-            </span>
-            <CardTitle className="flex flex-wrap items-center gap-2">
-              Business dashboard
-              <Badge variant="outline">{roleLabel(dashboardMembership.role)}</Badge>
-            </CardTitle>
-            <CardDescription>
-              Business data for {dashboardMembership.organizationName} owners and team members.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild size="lg">
-              <Link href={BUSINESS_DASHBOARD_PATH}>
-                Open dashboard <ArrowRight data-icon="inline-end" />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+    <div className="mt-7 max-w-3xl space-y-6">
+      {invitations
+        ? <InvitationList invitations={invitations} />
+        : <p role="alert">We couldn’t check for invitations. Refresh to try again.</p>}
 
-      <Card>
-        <CardHeader>
-          <span className="mb-2 flex size-11 items-center justify-center rounded-xl bg-secondary text-primary">
-            <Building2 />
-          </span>
-          <CardTitle>Organizations</CardTitle>
-          <CardDescription>Teams you belong to and your role in each.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {invitations
-            ? <InvitationList invitations={invitations} />
-            : <p role="alert">We couldn’t check for invitations. Refresh to try again.</p>}
-          {memberships.length === 0 ? (
-            <p className="rounded-xl bg-muted/60 p-4 text-muted-foreground">
-              No organizations yet. A team appears here once you accept its invitation.
-            </p>
-          ) : (
-            <ul className="divide-y divide-border rounded-xl border border-border">
-              {memberships.map((membership) => (
-                <li key={membership.memberId} className="flex items-center justify-between gap-4 p-4">
-                  <div className="min-w-0">
-                    <p className="wrap-anywhere font-medium text-foreground">{membership.organizationName}</p>
-                    {membership.joinedAt && (
-                      <p className="text-xs text-muted-foreground">
-                        Member since {memberSince.format(new Date(membership.joinedAt))}
-                      </p>
-                    )}
-                    <Link href={managesPeople(membership.role) ? sectionPath(membership.organizationId, "overview") : organizationPath(membership.organizationId)} className="mt-1 inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                      {managesPeople(membership.role) ? "Manage" : "Open"} <ArrowUpRight className="size-4" aria-hidden />
-                    </Link>
-                  </div>
-                  <Badge variant={membership.role === "owner" ? "default" : "secondary"}>
-                    {roleLabel(membership.role)}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link href="/account/organizations/new" className="inline-block font-medium text-primary hover:underline">Create a salon</Link>
-        </CardContent>
-      </Card>
+      <DashboardSection id="salons" title="Your salons">
+        {memberships.length > 0 || salon ? (
+          <ul className="-my-3 divide-y divide-border">
+            {memberships.map(({ memberId, organizationId, organizationName, role }) => {
+              const manages = managesPeople(role);
+              return (
+                <RowLink
+                  key={memberId} href={manages ? sectionPath(organizationId, "overview") : organizationPath(organizationId)}
+                  title={organizationName} detail={manages ? "Run the salon" : "Your place on the team"} badge={roleLabel(role)}
+                />
+              );
+            })}
+            {salon && (
+              <RowLink
+                href={PORTAL_PATH} title="Salon portal"
+                detail={salon.role === "booth_renter" ? "Your contract and booth rent" : "Your salon profile"} badge={formatRole(salon.role)}
+              />
+            )}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">None yet. A salon shows up here once you accept its invitation or create your own.</p>
+        )}
+        <Button asChild variant="outline" className="mt-5">
+          <Link href="/account/organizations/new"><Plus data-icon="inline-start" /> Create a salon</Link>
+        </Button>
+      </DashboardSection>
 
-      <Card>
-        <CardHeader>
-          <span className="mb-2 flex size-11 items-center justify-center rounded-xl bg-secondary text-primary">
-            <CreditCard />
-          </span>
-          <CardTitle>BlendIQ subscription and billing</CardTitle>
-          <CardDescription>
-            {billing === undefined ? <><Skeleton className="w-72" /> <Skeleton className="w-20 sm:hidden" /></>
-              : !billing ? "Billing is temporarily unavailable. Please try again later."
-              : billing.paidBy ? `${billing.paidBy.name} pays for your BlendIQ ${PLANS[billing.paidBy.plan ?? "pro"].name}.`
-              : billing.customerId ? "Update payment details, view invoices, or manage your plan."
-              : "You don’t have a subscription linked to this account."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {billing === undefined ? (
-            <Skeleton className="block h-12 w-56 rounded-lg" />
-          ) : billing?.customerId || billing?.paidBy ? (
-            <Button asChild size="lg">
-              <Link href="/account/billing">Manage subscription <ArrowRight data-icon="inline-end" /></Link>
-            </Button>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href="/contact">Contact support</Link>
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+      <DashboardSection id="plan" title="Your BlendIQ plan">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="min-w-0 text-sm">{planSummary(billing)}</p>
+          <Button asChild variant="outline"><Link href="/account/billing">Open your plan</Link></Button>
+        </div>
+      </DashboardSection>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import type { FormResult } from "@/lib/form-result";
 import { PORTAL_PATH, requireSalonAccount } from "@/lib/salon/access";
 import { signContract, type ContractTerms } from "@/lib/salon/contracts";
 import { rentCheckoutSecret } from "@/lib/salon/rent";

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { FormResult } from "@/app/account/dashboard/locations/actions";
+import type { FormResult } from "@/lib/form-result";
 import { isBillingPeriod, isPaidPlan, PLANS, type PlanOption } from "@/lib/plan";
 import {
   billingPath,
@@ -11,6 +11,7 @@ import {
   keepPlan,
   openInvoicePayment,
   setPlanCancellation,
+  teamOf,
   updateBillingProfile,
   type BillingProfile,
   type BillingScope,
@@ -85,33 +86,36 @@ export async function saveBillingProfile(scope: BillingScope, value: BillingProf
   return { success: "Billing details updated." };
 }
 
-export async function switchPlan({ plan, every }: PlanOption, quotedAt: number | null): Promise<FormResult> {
+export async function switchPlan(scope: BillingScope, { plan, every }: PlanOption, quotedAt: number | null): Promise<FormResult> {
   if (!isPaidPlan(plan) || !isBillingPeriod(every)) return { error: "Choose a plan." };
   let result: Awaited<ReturnType<typeof changePlan>>;
   try {
-    result = await changePlan({ plan, every }, typeof quotedAt === "number" ? quotedAt : null);
+    result = await changePlan({ plan, every }, typeof quotedAt === "number" ? quotedAt : null, scope);
   } catch (error) {
     console.error("Couldn’t change a plan.", error);
     return { error: "Couldn’t change your plan. Refresh this page to check it, then try again." };
   }
-  revalidatePath(billingPath("blendiq"));
+  revalidatePath(billingPath(scope));
   if (result === "unpaid")
-    return { error: "Your payment didn’t go through, so your plan hasn’t changed. Pay the open invoice below within a day to finish." };
+    return { warning: "Your payment didn’t go through, so your plan hasn’t changed. Pay the open invoice below within a day to finish." };
+  if (teamOf(scope)) {
+    return { success: result === "changed" ? `The salon pays ${every}ly now.` : `The salon pays ${every}ly once the period it’s paid for ends.` };
+  }
   const name = `BlendIQ ${PLANS[plan].name}, paid ${every}ly`;
   return { success: result === "changed"
     ? `You’re on ${name}. The app shows a new plan in a moment.`
     : `You’ll move to ${name}, when the period you’ve paid for ends.` };
 }
 
-export async function stayOnPlan(): Promise<FormResult> {
+export async function stayOnPlan(scope: BillingScope): Promise<FormResult> {
   try {
-    await keepPlan();
+    await keepPlan(scope);
   } catch (error) {
     console.error("Couldn’t undo a plan change.", error);
     return { error: "Couldn’t update your plan. Refresh this page and try again." };
   }
-  revalidatePath(billingPath("blendiq"));
-  return { success: "You’ll stay on your plan." };
+  revalidatePath(billingPath(scope));
+  return { success: teamOf(scope) ? "The salon keeps paying as it does now." : "You’ll stay on your plan." };
 }
 
 export async function changePlanCancellation(

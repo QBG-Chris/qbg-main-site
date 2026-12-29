@@ -1,18 +1,39 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save-button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
+import { dismissToast, showToast } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 
 export function FormError({ children }: { children?: string }) {
-  return children ? <p role="alert" className="text-sm font-medium text-destructive">{children}</p> : null;
+  return children ? <p className="text-sm font-medium text-destructive">{children}</p> : null;
+}
+
+/** Why a panel's form didn't go through. It stays by the button after its toast has gone. */
+export function useFormError() {
+  const [error, setError] = useState("");
+  const toast = useRef<number>(undefined);
+  return {
+    error,
+    /** Before trying again. */
+    clear() {
+      setError("");
+      if (toast.current) dismissToast(toast.current);
+    },
+    fail(message: string) {
+      setError(message);
+      toast.current = showToast(message, "error");
+    },
+  };
 }
 
 export function StripeUnavailable() {
   return (
-    <FormError>The secure payment form couldn’t load. Turn off any content blocker for this site, then refresh.</FormError>
+    <p role="alert" className="text-sm font-medium text-destructive">
+      The secure payment form couldn’t load. Turn off any content blocker for this site, then refresh.
+    </p>
   );
 }
 
@@ -96,14 +117,14 @@ export function InlinePanel({ label, children }: { label: string; children: Reac
 }
 
 export function PanelButtons({
-  submitLabel, busy, disabled = false, onCancel,
-}: { submitLabel: string; busy: boolean; disabled?: boolean; onCancel: () => void }) {
+  submitLabel, busy, failed, disabled = false, onCancel,
+}: { submitLabel: string; busy: boolean; failed: boolean; disabled?: boolean; onCancel: () => void }) {
   return (
     <div className="flex flex-wrap gap-3">
-      <Button type="submit" size="lg" disabled={busy || disabled}>
-        {busy && <LoaderCircle className="animate-spin" aria-hidden />}
-        {busy ? "Processing…" : submitLabel}
-      </Button>
+      {/* The panel closes once it's done, and a toast says so. */}
+      <SaveButton type="submit" size="lg" stage={busy ? "saving" : failed ? "failed" : "ready"} disabled={disabled} onSettled={() => {}}>
+        {submitLabel}
+      </SaveButton>
       <Button type="button" size="lg" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
     </div>
   );
