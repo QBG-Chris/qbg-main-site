@@ -43,6 +43,13 @@ export const PLANS = {
   },
 } as const;
 
+/** The salon that pays for someone's plan. `endsAt` is set once it has chosen to stop. */
+export type PaidBy = { name: string; endsAt: string | null; plan?: PaidPlan };
+
+/** Whether a salon already gives someone as much as `plan`. A salon that pays for Plus leaves room for a Pro of their own. */
+export const salonCovers = (paidBy: PaidBy | null | undefined, plan: PaidPlan) =>
+  Boolean(paidBy && !paidBy.endsAt && ((paidBy.plan ?? "pro") === "pro" || plan === "plus"));
+
 export const FREE_FEATURES = [
   "Level Calculator and Formula Selector",
   "Client Vault with unlimited clients",
@@ -116,5 +123,17 @@ export function yearlySaving(plan: PaidPlan) {
   return cents > 0 ? dollars.format(cents / 100) : null;
 }
 
-/** What a salon pays each month for this many people. Everyone on a team has Pro, paid by the month. */
-export const teamPrice = (people: number) => dollars.format((PLANS.pro.month.cents * people) / 100);
+/** How many people a salon pays for, by plan. It pays by the month. */
+export type Seats = Record<PaidPlan, number>;
+
+export const hasSeats = (seats: Seats) => PAID_PLANS.some((plan) => seats[plan] > 0);
+
+export const seatCents = (seats: Seats) =>
+  PAID_PLANS.reduce((cents, plan) => cents + PLANS[plan].month.cents * seats[plan], 0);
+
+export const formatCents = (cents: number) => dollars.format(cents / 100);
+
+/** "2 Plus at $8.99 and 1 Pro at $18.99", or an empty string for nobody. */
+export const describeSeats = (seats: Seats) =>
+  new Intl.ListFormat("en-US").format(PAID_PLANS.filter((plan) => seats[plan] > 0)
+    .map((plan) => `${seats[plan]} ${PLANS[plan].name} at ${monthlyPrice(plan)}`));

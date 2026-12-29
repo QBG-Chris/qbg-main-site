@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { getCurrentUser } from "@/lib/auth";
 import { getBillingAccount, type PaidBy } from "@/lib/billing";
 import { organizationPath, requireOrganizationManager } from "@/lib/organizations";
-import { optionForLookupKey, planMoves, type PlanOption } from "@/lib/plan";
+import { optionForLookupKey, planForLookupKey, planMoves, type PlanOption, type Seats } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { rentCustomer } from "@/lib/salon/rent";
 import { salonPlanState, settleSalonPlan } from "@/lib/salon-plans";
@@ -32,8 +32,8 @@ export type BillingOverview = {
   subscription: {
     status: string;
     cents: number | null;
-    /** How many people a team's plan covers, each at the same price. Null for anything else. */
-    seats: number | null;
+    /** How many people a team's plan covers, by plan. Null for anything else. */
+    seats: Seats | null;
     schedule: string | null;
     /** Unix seconds. The last day of service when `ending`, otherwise the next renewal. */
     until: number | null;
@@ -227,7 +227,13 @@ export async function getBillingOverview(scope: BillingScope): Promise<BillingOv
   const item = subscription?.items.data[0];
   const recurring = item?.price.recurring;
   const live = isLive(subscription);
-  const quantity = item?.quantity ?? 1;
+  // A team's plan has an item for Plus and one for Pro. Everything else has only one.
+  const items = subscription?.items.data ?? [];
+  const cents = items.length && items.every(({ price }) => price.unit_amount != null)
+    ? items.reduce((sum, { price, quantity }) => sum + (price.unit_amount ?? 0) * (quantity ?? 1), 0)
+    : null;
+  const seats: Seats = { plus: 0, pro: 0 };
+  for (const { price, quantity } of items) seats[planForLookupKey(price.lookup_key) ?? "pro"] += quantity ?? 1;
   const plan = scope === "blendiq" && isLive(subscription) ? await planChanges(billing, subscription) : null;
   const unpaid = invoices.data.filter(({ status }) => status === "open");
   return {
@@ -237,8 +243,8 @@ export async function getBillingOverview(scope: BillingScope): Promise<BillingOv
     subscription: subscription
       ? {
           status: subscription.status,
-          cents: item?.price.unit_amount == null ? null : item.price.unit_amount * quantity,
-          seats: teamOf(scope) ? quantity : null,
+          cents,
+          seats: teamOf(scope) ? seats : null,
           schedule: recurring
             ? recurring.interval_count === 1
               ? `every ${recurring.interval}`

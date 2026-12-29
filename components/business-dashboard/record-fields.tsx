@@ -6,7 +6,7 @@ import {
   type BoothRenter, type BusinessLocation, type RentalContract,
 } from "@/lib/booth-rentals";
 
-const selectClass =
+export const selectClass =
   "h-11 w-full rounded-lg border border-input bg-background px-3 text-base shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/20 sm:text-sm";
 
 export function Editor({ label, children }: { label: string; children: React.ReactNode }) {
@@ -18,7 +18,7 @@ export function Editor({ label, children }: { label: string; children: React.Rea
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block min-w-0 space-y-1.5 text-sm font-medium"><span className="block">{label}</span>{children}</label>;
 }
 

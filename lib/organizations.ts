@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import createClient from "@/app/supabase/server";
 import { getCurrentUser, requireUser } from "@/lib/auth";
 import { managesPeople, type AssignableRole, type OrganizationRole } from "@/lib/organization-roles";
+import { canOpen, type SalonSection } from "@/lib/salon-sections";
+import type { StoredTerms } from "@/lib/team-terms";
 
 export type OrganizationId = string;
 
@@ -70,16 +72,51 @@ export async function requireOrganizationManager(organizationId: OrganizationId)
   return { user, membership };
 }
 
-export type OrganizationMember = {
+/** The signed-in person's place in an organization, with what they agreed to. */
+export type MyPlace = StoredTerms & {
+  organization_id: OrganizationId;
+  name: string | null;
+  member_id: string;
+  role: OrganizationRole;
+  shares_book: boolean;
+  /** Whether clients they see are the salon's as well. */
+  keeps_clients?: boolean;
+  /** Whether the owner's Pro opens the salon's pages to everyone on the team. */
+  is_covered?: boolean;
+  logo_path?: string | null;
+  brand_color?: string | null;
+};
+
+/** Guard for what everyone on a team may open. Responds 404 to everyone else. */
+export async function requireOrganizationMember(organizationId: OrganizationId) {
+  const user = await requireUser(organizationPath(organizationId));
+  const place = (await getMyTeam()).teams.find((mine) => mine.organization_id === organizationId);
+  if (!place) notFound();
+  return { user, place };
+}
+
+/** Guard for one page of a salon's workspace. The database checks again what the page reads and saves. */
+export async function requireSection(organizationId: OrganizationId, section: SalonSection) {
+  const mine = await requireOrganizationMember(organizationId);
+  if (!canOpen(mine.place, section)) notFound();
+  return mine;
+}
+
+/** Managers see everyone's terms, and others only their own. */
+export type OrganizationMember = StoredTerms & {
   member_id: string;
   user_id: string;
   name: string;
   email: string | null;
   role: OrganizationRole;
+  /** Whether they have the plan that comes with their place. */
+  has_membership?: boolean | null;
+  keeps_clients?: boolean;
+  shares_book?: boolean;
 };
 
 /** Someone who hasn't joined yet, or a member who was offered another role. */
-export type OrganizationInvitation = {
+export type OrganizationInvitation = StoredTerms & {
   invitation_id: string;
   email: string;
   role: AssignableRole;
@@ -102,8 +139,23 @@ export async function getOrganizationPeople(organizationId: OrganizationId): Pro
   return data;
 }
 
-/** Who pays for the team's BlendIQ. `needs_payment` is only told to the people who can fix it. */
-export type TeamPlan = { salon_pays: boolean; ends_at: string | null; needs_payment: boolean; people: number };
+/** Who pays for the team's BlendIQ. `needs_payment` and what it costs are only told to the people who run it. */
+export type TeamPlan = {
+  salon_pays: boolean;
+  ends_at: string | null;
+  needs_payment: boolean;
+  people: number;
+  /** Whether the salon pays for the person asking. */
+  covers_me?: boolean;
+  plus_seats?: number;
+  pro_seats?: number;
+  /** What the people it pays for cost a month, or will once its billing is on. */
+  monthly_cents?: number;
+  /** What open invitations would add. */
+  invited_cents?: number;
+};
+/** Whether the salon's billing is on, and stays on. */
+export const isPaying = (plan: TeamPlan | null) => Boolean(plan?.salon_pays && !plan.ends_at);
 
 /** Null when it can't be loaded, so that the page never says someone else pays when it doesn't know. */
 export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamPlan | null> {
@@ -114,7 +166,10 @@ export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamP
 }
 
 /** An invitation waiting for the signed-in person. `current_role` is set when they're already a member. */
-export type MyInvitation = {
+export type MyInvitation = StoredTerms & {
+  /** Whether they already pay for as much as the invitation asks for. */
+  has_plan?: boolean;
+  salon_is_paying?: boolean;
   invitation_id: string;
   organization_id: string;
   name: string | null;
@@ -124,10 +179,12 @@ export type MyInvitation = {
   invited_by_email: string | null;
 };
 
-export const getMyInvitations = cache(async (): Promise<MyInvitation[]> => {
-  if (!(await getCurrentUser())) return [];
+const getMyTeam = cache(async (): Promise<{ teams: MyPlace[]; invitations: MyInvitation[] }> => {
+  if (!(await getCurrentUser())) return { teams: [], invitations: [] };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("team_overview");
-  if (error) throw new Error("Unable to load invitations.", { cause: error });
-  return data.invitations;
+  if (error) throw new Error("Unable to load your teams and invitations.", { cause: error });
+  return data;
 });
+
+export const getMyInvitations = async () => (await getMyTeam()).invitations;

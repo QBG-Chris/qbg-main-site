@@ -8,7 +8,9 @@ import type { getBillingAccount } from "@/lib/billing";
 import { BUSINESS_DASHBOARD_PATH } from "@/lib/business-dashboard";
 import { managesPeople, roleLabel } from "@/lib/organization-roles";
 import { organizationPath, type MyInvitation, type OrganizationMembership } from "@/lib/organizations";
+import { PLANS } from "@/lib/plan";
 import { PORTAL_PATH, type SalonAccount } from "@/lib/salon/access";
+import { sectionPath } from "@/lib/salon-sections";
 import { formatRole } from "@/lib/utils";
 import { InvitationList } from "./invitation-list";
 
@@ -91,11 +93,9 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
                         Member since {memberSince.format(new Date(membership.joinedAt))}
                       </p>
                     )}
-                    {managesPeople(membership.role) && (
-                      <Link href={organizationPath(membership.organizationId)} className="mt-1 inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                        Members and roles <ArrowUpRight className="size-4" aria-hidden />
-                      </Link>
-                    )}
+                    <Link href={managesPeople(membership.role) ? sectionPath(membership.organizationId, "overview") : organizationPath(membership.organizationId)} className="mt-1 inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                      {managesPeople(membership.role) ? "Manage" : "Open"} <ArrowUpRight className="size-4" aria-hidden />
+                    </Link>
                   </div>
                   <Badge variant={membership.role === "owner" ? "default" : "secondary"}>
                     {roleLabel(membership.role)}
@@ -104,6 +104,7 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
               ))}
             </ul>
           )}
+          <Link href="/account/organizations/new" className="inline-block font-medium text-primary hover:underline">Create a salon</Link>
         </CardContent>
       </Card>
 
@@ -116,7 +117,7 @@ export function AccountCards({ salon, dashboardMembership, memberships, invitati
           <CardDescription>
             {billing === undefined ? <><Skeleton className="w-72" /> <Skeleton className="w-20 sm:hidden" /></>
               : !billing ? "Billing is temporarily unavailable. Please try again later."
-              : billing.paidBy ? `${billing.paidBy.name} pays for your BlendIQ Pro.`
+              : billing.paidBy ? `${billing.paidBy.name} pays for your BlendIQ ${PLANS[billing.paidBy.plan ?? "pro"].name}.`
               : billing.customerId ? "Update payment details, view invoices, or manage your plan."
               : "You don’t have a subscription linked to this account."}
           </CardDescription>

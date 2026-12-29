@@ -3,6 +3,8 @@ import type { User } from "@supabase/supabase-js";
 import { emailHtml, safeName, sendEmail } from "@/lib/mail";
 import { roleLabel } from "@/lib/organization-roles";
 import type { OrganizationInvitation } from "@/lib/organizations";
+import { PLANS } from "@/lib/plan";
+import { EMPLOYMENT, termsOf } from "@/lib/team-terms";
 import { SITE_URL } from "@/lib/seo";
 import { salonService } from "@/lib/salon/access";
 
@@ -14,7 +16,7 @@ export type InvitationEmailResult = "sent" | "recipient" | "sender" | "failed";
  * page, where they have to sign in with the invited address, so it isn't a credential.
  */
 export async function emailInvitation(
-  { invitation_id: id, email, role }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role">,
+  { invitation_id: id, email, ...offer }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role" | "employment_type" | "membership" | "billing">,
   { organizationName, sender, isMember }: {
     organizationName: string;
     sender: User;
@@ -35,9 +37,15 @@ export async function emailInvitation(
 
     const name = safeName(organizationName);
     const heading = isMember ? "You’ve been offered a new role" : "You’re invited to a team";
+    const terms = termsOf(offer);
+    const role = roleLabel(terms?.role ?? offer.role);
+    // Nobody should have to sign in to learn that they'd be paying.
+    const place = terms
+      ? ` It’s for ${EMPLOYMENT[terms.employment_type].label.toLowerCase()} work, with BlendIQ ${PLANS[terms.membership].name} paid by ${terms.billing === "organization" ? "the salon" : "you"}.`
+      : "";
     const body = isMember
-      ? `${sender.email} offered you the ${roleLabel(role)} role at “${name}” on BlendIQ. Sign in to see what it shares before you accept. Until then, your role stays the same.`
-      : `${sender.email} invited you to join “${name}” on BlendIQ. Your role would be ${roleLabel(role)}. Sign in or create an account with this email address to see what the role shares before you accept.`;
+      ? `${sender.email} offered you the ${role} role at “${name}” on BlendIQ.${place} Sign in to see what it shares before you accept. Until then, your role stays the same.`
+      : `${sender.email} invited you to join “${name}” on BlendIQ. Your role would be ${role}.${place} Sign in or create an account with this email address to see what it means before you accept.`;
     const href = `${SITE_URL}/account`;
     const note = "The invitation is open for 14 days. You can also answer it in the BlendIQ app. If you don’t know this person, you can ignore this email.";
     await sendEmail({

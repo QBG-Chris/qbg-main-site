@@ -28,7 +28,7 @@ const questions = [
   ["Do my clients need an account to book?", "No. They open your link, choose a service and time, and send a request."],
   ["What does Free include?", "Your clients, appointments, online booking, finances and forms, with room for 100 client photos. It’s free for as long as you like."],
   ["Do texts cost extra?", "No. With Pro, BlendIQ sends unlimited appointment texts and reminders. On Free and Plus, you email clients from BlendIQ or text them from your own phone."],
-  ["Who pays when a salon uses BlendIQ together?", "Everyone on a team needs Pro. The salon can pay for the whole team, or each person can pay for their own."],
+  ["Who pays when a salon uses BlendIQ together?", "The owner needs Pro. For everyone else, the owner chooses Plus or Pro, and whether the salon or the person pays. The salon always pays for people on commission."],
   ["Can I take my data with me if I leave?", "Yes. Export your clients, appointments, backbar, bookings and finances as spreadsheets from Settings."],
 ];
 

@@ -76,8 +76,8 @@ export async function getAccountMenu(user: User): Promise<AccountMenuGroup[]> {
   }
 
   // The QBG team is already under Business.
-  const teams = memberships?.filter(({ organizationId, role }) =>
-    managesPeople(role) && organizationId !== business?.organizationId);
+  const teams = memberships?.filter(({ organizationId }) =>
+    organizationId !== business?.organizationId || !managesPeople(business.role));
   if (teams?.length) {
     groups.push({
       label: "Your teams",

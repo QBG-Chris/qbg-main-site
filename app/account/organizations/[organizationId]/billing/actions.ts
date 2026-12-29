@@ -10,8 +10,10 @@ export async function startTeamPlan(organizationId: string): Promise<{ clientSec
   try {
     // Without the browser key the payment form can't load, so don't open a checkout.
     if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) throw new Error("Stripe is not configured.");
-    const clientSecret = await openSalonCheckout(organizationId, user);
-    return clientSecret ? { clientSecret } : { error: "The salon already pays for the team. Refresh this page to see its plan." };
+    const checkout = await openSalonCheckout(organizationId, user);
+    if (checkout === "paying") return { error: "The salon already pays for its team. Refresh this page to see its plan." };
+    if (checkout === "nobody") return { error: "The salon isn’t paying for anyone yet. Choose who it pays for first." };
+    return checkout;
   } catch (error) {
     console.error("Couldn’t open a team’s checkout.", error);
     return { error: "Couldn’t open checkout. Refresh this page and try again." };
@@ -28,5 +30,5 @@ export async function finishTeamPlan(organizationId: string, sessionId: string):
     return { error: "Not finished." };
   }
   revalidatePath(organizationPath(organizationId), "layout");
-  return { success: "You’re paying for the team now. Everyone has BlendIQ Pro." };
+  return { success: "The salon’s billing is on. Everyone it pays for has their plan now." };
 }

@@ -28,13 +28,14 @@ const ROLES: Record<OrganizationRole, {
     access: "Manages everyone except the owner and other managers, books for the team and sees its sales.",
     qbgAccess: "On this site, also opens the business dashboard and salon onboarding.",
   },
+  // The app and this site call this role Assistant. It keeps the name it's stored under.
   front_desk: {
-    label: "Front desk",
+    label: "Assistant",
     access: "Books, moves and cancels appointments for people who share their calendar. Doesn’t see sales.",
   },
   stylist: {
     label: "Stylist",
-    access: "Keeps their own calendar, which the owner, managers and front desk can see and book. The owner and managers see their sales.",
+    access: "Keeps their own calendar, which the owner, managers and assistants can see and book. The owner and managers see their sales.",
   },
   booth_renter: {
     label: "Booth renter",
@@ -48,9 +49,9 @@ const ROLES: Record<OrganizationRole, {
 };
 
 const sharesCalendar =
-  "The owner, managers and front desk will see, book and change your BlendIQ appointments from today on, and can look up your clients’ names and phone numbers. The owner and managers will also see your sales. Appointments and sales from before today stay private. If you leave, the salon keeps your sales totals up to that day.";
+  "The owner, managers and assistants will see, book and change your BlendIQ appointments from today on, and can look up your clients’ names and phone numbers. The owner and managers will also see your sales. Appointments and sales from before today stay private. If you leave, the salon keeps your sales totals up to that day.";
 
-/** What someone agrees to by accepting a role. */
+/** What someone agrees to by accepting only a role. Invitations with terms have `agreement` in team-terms.ts. */
 export const ROLE_TERMS: Record<AssignableRole, string> = {
   admin: `You’ll manage the team and book for it. ${sharesCalendar}`,
   front_desk: "You’ll book, move and cancel appointments for the team. Your own BlendIQ calendar stays private.",

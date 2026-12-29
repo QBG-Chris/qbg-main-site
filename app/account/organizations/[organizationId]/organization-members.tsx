@@ -6,15 +6,17 @@ import { Editor } from "@/components/business-dashboard/record-fields";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
+import { TermsFields } from "@/components/team-workspace/terms-fields";
+import { assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
-  assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel, type AssignableRole,
-} from "@/lib/organization-roles";
-import {
-  offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
+  isPaying, offerTo, organizationPath, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
 } from "@/lib/organizations";
-import { teamPrice } from "@/lib/plan";
+import { formatCents, PLANS } from "@/lib/plan";
 import { ROSTER_PATH } from "@/lib/salon/access";
-import { changeRole, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
+import {
+  leavingNote, memberCents, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
+} from "@/lib/team-terms";
+import { changeTerms, handOver, invitePerson, removeMember, withdrawInvitation } from "../actions";
 
 /** What every row needs to know about the page it's on. */
 type Organization = {
@@ -34,23 +36,16 @@ const lastDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone
 const hasExpired = ({ expires_at }: OrganizationInvitation) => new Date(expires_at) <= new Date();
 const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(([first]) => first).join("");
 
-/** The roles someone may be given, each with what it does, so nobody has to choose by name alone. */
-function RoleChoices({ roles, qbg }: { roles: readonly AssignableRole[]; qbg: boolean }) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-semibold">Role</legend>
-      {roles.map((role) => (
-        <label key={role} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring">
-          <input type="radio" name="role" value={role} required className="mt-0.5 size-4 shrink-0 accent-primary" />
-          <span>
-            <span className="block font-medium">{roleLabel(role)}</span>
-            <span className="text-muted-foreground">{describeRole(role, qbg)}</span>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
+/** The roles that someone may give out. A stylist who rents a booth is one by employment, not by role. */
+const termRoles = (mine: string) => TERM_ROLES.filter((role) => assignableRoles(mine).includes(role));
+const costOf = (plan: TeamPlan | null) => ({ monthlyCents: plan?.monthly_cents, isPaying: isPaying(plan) });
+
+/** Someone from before there were terms starts from what they are now. */
+const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => termsOf({ role, ...stored }) ?? {
+  ...STANDARD_TERMS,
+  role: TERM_ROLES.find((choice) => choice === role) ?? "stylist",
+  employment_type: role === "booth_renter" ? "booth_renter" : "commission",
+};
 
 /** One change to make to a person. Panels in the same group open one at a time. */
 function Panel({ group, label, children }: { group: string; label: ReactNode; children: ReactNode }) {
@@ -69,7 +64,10 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
 }) {
   const { member_id: id, name, email, role } = member;
   const isViewer = member.user_id === viewer.userId;
-  const roles = assignableRoles(viewer.role);
+  const membership = membershipLabel(member, isViewer);
+  const seat = memberCents(member, isPaying(plan));
+  // An owner has Pro, so handing the salon to someone it pays Plus for costs more.
+  const proCosts = member.billing === "organization" && member.membership === "plus" ? PLANS.pro.month.cents - PLANS.plus.month.cents : 0;
   return (
     <li className={rowClass}>
       <div className={rowHeader}>
@@ -80,19 +78,20 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
           <div className="min-w-0 space-y-1 wrap-anywhere">
             <h3 className="font-semibold">{name}{isViewer && <span className="font-normal text-muted-foreground"> (you)</span>}</h3>
             {email && <p className="text-sm text-muted-foreground">{email}</p>}
+            {membership && <p className="text-sm text-muted-foreground">{membership}{member.has_membership === false && " (not started)"}</p>}
           </div>
         </div>
-        <Badge variant={role === "owner" ? "default" : "secondary"}>{roleLabel(role)}</Badge>
+        <Badge variant={role === "owner" ? "default" : "secondary"}>{placeLabel(member)}</Badge>
       </div>
 
       {offer && (
         <div className="space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
           <p>
             {hasExpired(offer)
-              ? `They didn’t accept the ${roleLabel(offer.role)} role in time. Choose it again to renew the offer.`
-              : `Waiting for them to accept the ${roleLabel(offer.role)} role. Until then, their role stays ${roleLabel(role)}.`}
+              ? `They didn’t accept in time: ${placeLabel(offer)}. Choose it again to renew the offer.`
+              : `Waiting for them to accept: ${[placeLabel(offer), membershipLabel(offer)].filter(Boolean).join(", ")}. Until then, nothing changes for them.`}
           </p>
-          {roles.includes(offer.role) && (
+          {assignableRoles(viewer.role).includes(offer.role) && (
             <ActionForm action={withdrawInvitation.bind(null, organizationId, offer.invitation_id)} submitLabel="Withdraw offer" variant="outline" />
           )}
         </div>
@@ -100,16 +99,22 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
 
       {!isViewer && canChangePerson(viewer.role, role) && (
         <div className="flex flex-wrap items-start gap-x-5">
-          <Panel group={id} label={<>Change role<span className="sr-only"> for {name}</span></>}>
-            <ActionForm action={changeRole.bind(null, organizationId, id)} submitLabel="Save role">
-              <RoleChoices roles={roles.filter((choice) => choice !== role)} qbg={qbg} />
-              <p className="text-sm text-muted-foreground">If the new role opens their calendar to the team, they have to accept it first.</p>
+          <Panel group={id} label={<>Role and plan<span className="sr-only"> for {name}</span></>}>
+            <ActionForm action={changeTerms.bind(null, organizationId, id)} submitLabel="Save">
+              <TermsFields
+                roles={termRoles(viewer.role)} initial={startingTerms(member)} cost={costOf(plan)} seatCents={seat}
+                current={{
+                  sharesBook: member.shares_book ?? false, keepsClients: member.keeps_clients ?? false,
+                  billing: member.billing ?? null, membership: member.membership ?? null,
+                }}
+              />
             </ActionForm>
           </Panel>
           {viewer.role === "owner" && role === "admin" && (
             <Panel group={id} label={<>Hand over<span className="sr-only"> to {name}</span></>}>
               <p className="text-sm text-muted-foreground">
                 {name} becomes the owner and you become a manager. Only they can hand it back.
+                {proCosts > 0 && ` The salon will pay for Pro for them instead of Plus${plan?.monthly_cents === undefined ? "" : `: ${formatCents(plan.monthly_cents + proCosts)} a month instead of ${formatCents(plan.monthly_cents)}`}.`}
                 {qbg && " You’ll lose access to locations, contracts and booth rent on this site."}
               </p>
               <ActionForm action={handOver.bind(null, organizationId, id)} submitLabel="Hand over ownership" variant="destructive" />
@@ -117,10 +122,10 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
           )}
           <Panel group={id} label={<>Remove<span className="sr-only"> {name}</span></>}>
             <p className="text-sm text-muted-foreground">
-              {name} loses access to this organization right away. Their own calendar and clients stay with them. If they
-              shared their calendar, this organization keeps their sales totals up to today.
-              {qbg && " Their salon portal login and booth rent don’t change."}
-              {plan?.salon_pays && " You stop paying for their BlendIQ, and your next bill goes down to match."}
+              {name} loses access to this organization right away. {leavingNote(member)}
+              {qbg && " Their salon portal login and booth rent there don’t change."}
+              {seat > 0 && ` The plan the salon pays for ends${plan?.monthly_cents === undefined ? "" : `: ${formatCents(plan.monthly_cents - seat)} a month instead of ${formatCents(plan.monthly_cents)}`}.`}
+              {member.billing === "individual" && " They keep the plan they pay for themselves."}
             </p>
             <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />
           </Panel>
@@ -132,22 +137,27 @@ function MemberRow({ member, offer, organizationId, viewer, qbg, plan }: Organiz
 
 function InvitationRow({ invitation, organizationId, viewer }: Organization & { invitation: OrganizationInvitation }) {
   const { invitation_id: id, email, role, expires_at } = invitation;
+  const terms = termsOf(invitation);
   const expired = hasExpired(invitation);
   return (
     <li className={rowClass}>
       <div className={rowHeader}>
         <div className="min-w-0 space-y-1 wrap-anywhere">
           <h3 className="font-semibold">{email}</h3>
+          {terms && <p className="text-sm text-muted-foreground">{membershipLabel(terms)}</p>}
           <p className="text-sm text-muted-foreground">{expired ? "Expired" : `Open until ${lastDay.format(new Date(expires_at))}`}</p>
         </div>
-        <Badge variant="outline">{roleLabel(role)}</Badge>
+        <Badge variant="outline">{placeLabel(invitation)}</Badge>
       </div>
       {/* Only an owner may change an invitation to be a manager. */}
       {assignableRoles(viewer.role).includes(role) && (
         <div className="flex flex-wrap items-start gap-3">
           <ActionForm action={invitePerson.bind(null, organizationId)} submitLabel="Send again" variant={expired ? "default" : "outline"}>
             <input type="hidden" name="email" value={email} />
-            <input type="hidden" name="role" value={role} />
+            {/* The same offer again. One from before there were terms only has a role. */}
+            {Object.entries(terms ?? { role, only_role: "yes" }).map(([field, value]) => (
+              <input key={field} type="hidden" name={field} value={value} />
+            ))}
           </ActionForm>
           <ActionForm action={withdrawInvitation.bind(null, organizationId, id)} submitLabel="Withdraw" variant="outline" />
         </div>
@@ -180,33 +190,37 @@ function RolesCard({ members, qbg = false }: { members?: OrganizationMember[]; q
   );
 }
 
-const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
-
-/** Whether the team pays for BlendIQ together, and the way to change it. */
+/** What the salon pays for its people, and the way to change it. */
 function PlanCard({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
-  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, people } = plan;
+  const { salon_pays: pays, ends_at: endsAt, needs_payment: owes, monthly_cents: cents, invited_cents: invited } = plan;
+  const seats = (plan.plus_seats ?? 0) + (plan.pro_seats ?? 0);
+  const people = seats === 1 ? "1 person’s plan" : `${seats} people’s plans`;
   return (
     <DashboardSection id="plans" title="BlendIQ plans">
       <div className="space-y-4 text-sm">
         {owes ? (
           <p role="alert" className="font-medium text-destructive">
-            The last payment for the team didn’t go through, so nobody has BlendIQ Pro from it right now.
+            The salon’s last payment didn’t go through, so the plans it pays for are off right now.
           </p>
-        ) : pays ? (
-          <p>
-            You pay for everyone’s BlendIQ Pro: {people === 1 ? "1 person" : `${people} people`}, {teamPrice(people)} a month.
-            {endsAt && ` You stop paying on ${planDay.format(new Date(endsAt))}.`}
-          </p>
+        ) : seats === 0 ? (
+          <p>The salon isn’t paying for anyone’s plan.</p>
         ) : (
-          <p>Each person pays for their own BlendIQ. You can pay for the whole team instead.</p>
+          <p>
+            {pays ? `The salon pays for ${people}: ` : `Once its billing is on, the salon pays for ${people}: `}
+            <span className="tabular-nums">{formatCents(cents ?? 0)}</span> a month.
+            {pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
+          </p>
         )}
+        {!!invited && <p className="text-muted-foreground">Open invitations would add {formatCents(invited)} a month.</p>}
         <Link href={`${organizationPath(organizationId)}/billing`} className="inline-block font-medium text-primary hover:underline">
-          {owes ? "Fix the payment" : pays ? "Manage payments" : "Pay for the team"}
+          {owes ? "Fix the payment" : pays ? "Manage billing" : seats > 0 ? "Turn on billing" : "Choose who the salon pays for"}
         </Link>
       </div>
     </DashboardSection>
   );
 }
+
+const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
 
 /** Who is in the organization, the role each of them has, and the invitations still waiting. */
 export function OrganizationMembers({ members, invitations, ...organization }: Organization & OrganizationPeople) {
@@ -226,16 +240,10 @@ export function OrganizationMembers({ members, invitations, ...organization }: O
                   <span className="block">Email</span>
                   <Input type="email" name="email" maxLength={254} autoComplete="off" required />
                 </label>
-                <RoleChoices roles={assignableRoles(viewer.role)} qbg={qbg} />
+                <TermsFields roles={termRoles(viewer.role)} initial={STANDARD_TERMS} cost={costOf(plan)} />
                 <p className="text-sm text-muted-foreground">
                   We’ll email them a link to sign in with this address and accept. They can also accept in the BlendIQ app. The invitation is open for 14 days.
                 </p>
-                {plan?.salon_pays && !plan.ends_at && (
-                  <p className="text-sm font-medium">
-                    You pay for everyone’s BlendIQ Pro. If they join, that goes from {teamPrice(plan.people)} to{" "}
-                    {teamPrice(plan.people + 1)} a month.
-                  </p>
-                )}
               </ActionForm>
             </Editor>
             <ul className="divide-y divide-border">

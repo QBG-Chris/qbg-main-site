@@ -121,14 +121,14 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
   {
     title: "Salon teams",
     rows: [
-      { name: "Team Calendar", detail: "Everyone’s day side by side. The front desk can book for your stylists.", values: onlyPro },
+      { name: "Team Calendar", detail: "Everyone’s day side by side. Assistants can book for your stylists.", values: onlyPro },
       {
         name: "Team roles",
-        detail: "Manager, front desk, stylist or booth renter. A booth renter’s book stays private.",
+        detail: "Manager, stylist or assistant, on commission or renting a booth. A booth renter’s book stays private.",
         values: onlyPro,
       },
       { name: "Team sales", detail: "Owners and managers see totals for each stylist who shares their book.", values: onlyPro },
-      { name: "Salon-paid memberships", detail: "Pay for the whole team, or let each person pay for their own.", values: onlyPro },
+      { name: "Salon-paid memberships", detail: "Choose Plus or Pro for each person, and whether the salon or they pay for it.", values: onlyPro },
     ],
   },
   {
