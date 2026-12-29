@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { formatRent as formatMoney } from "@/lib/booth-rentals";
-import { monthlyPrice, PLANS, priceOf, yearlySaving, type PlanOption } from "@/lib/plan";
+import { describeSeats, PLANS, priceOf, yearlySaving, type PlanOption } from "@/lib/plan";
 import { formatRole } from "@/lib/utils";
 import { CANCEL_REASONS, teamOf, type BillingOverview, type BillingScope, type PlanChanges } from "@/lib/self-service-billing";
 
@@ -106,7 +106,7 @@ function CancelPlan({ scope, name, until, ending, locked }: {
       >
         <p className="text-sm text-muted-foreground">
           {isTeam
-            ? `Everyone keeps BlendIQ Pro until ${end}. Then each person has the plan they pay for themselves, or Free. Everything they’ve saved stays.`
+            ? `Everyone you pay for keeps their plan until ${end}. Then each person has the plan they pay for themselves, or Free. Everything they’ve saved stays.`
             : `You keep ${name} until ${end}. Then you’re on Free, and everything you’ve saved stays.`}
         </p>
         <label className="block space-y-1.5 text-sm font-medium">
@@ -136,8 +136,8 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
       </div>
       {seats !== null && !ended && (
         <p className="text-sm">
-          BlendIQ Pro for {seats === 1 ? "1 person" : `${seats} people`}, at {monthlyPrice("pro")} each. When someone joins
-          or leaves the team, your next bill makes up the difference.
+          {describeSeats(seats) ? `${describeSeats(seats)}.` : "Nobody’s plan is paid by the salon right now."} When someone
+          joins, leaves or changes plan, your next bill makes up the difference.
         </p>
       )}
       {!cash && (status === "past_due" || status === "unpaid") && (
@@ -145,7 +145,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
           {owesCash
             ? "You still have unpaid rent from when you paid in cash. Pay it below, or in cash at your salon."
             : `Your last payment didn’t go through. Check your payment method, then pay the open invoice below.${
-                seats === null ? "" : " Until then, your team doesn’t have BlendIQ Pro."}`}
+                seats === null ? "" : " Until then, the plans you pay for are off."}`}
         </p>
       )}
       {!ended && until && (
@@ -168,7 +168,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
 }
 
 const planTitle = (scope: BillingScope) =>
-  teamOf(scope) ? "BlendIQ Pro for your team" : scope === "rent" ? "Rent payments" : "Your BlendIQ plan";
+  teamOf(scope) ? "BlendIQ for your team" : scope === "rent" ? "Rent payments" : "Your BlendIQ plan";
 const details = {
   id: "billing-details", title: "Billing details", description: "Shown on your invoices. Receipts go to this email address.",
 };

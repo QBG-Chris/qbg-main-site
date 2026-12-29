@@ -21,7 +21,7 @@ export const team: TeamMember[] = [
     slug: "amanda",
     tone: "bg-[#fbe3ee] text-foreground dark:bg-[#33202b]",
     bio: "Hey Hey, Friends! I’m Amanda and I’m so grateful that the many haircuts my Barbies endured were worth it! My heart fell for the beauty industry at an early age and my passion has been growing ever since.\n\nThis industry is full of opportunities that are inspiring to everyone and being able to witness learning moments in people that share the same goal as you is adrenalizing! So thankful you’re here!",
-    education: ["Redken Artist", "Redken Color Certified", "Licensed Cosmetologist", "Licensed Beauty Culture Educator", "The Salon Professional Academy - Graduate", "Licensed Stylist Since 2019"]
+    education: ["Redken Artist", "Redken Workshop Certified", "Redken Color Certified", "Licensed Cosmetologist", "Licensed Beauty Culture Educator", "The Salon Professional Academy - Graduate", "Licensed Stylist Since 2019"]
   },
   {
     name: "Lyn White",

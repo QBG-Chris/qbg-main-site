@@ -212,26 +212,41 @@ export default function PrivacyPolicy() {
                         Salon teams in BlendIQ
                     </h3>
                     <p className="mt-3 mb-2">
-                        If you accept an invitation to join a salon’s team in the BlendIQ
-                        app, people in that salon can see some of your information:
+                        If you accept an invitation to join a salon’s team in BlendIQ, people
+                        in that salon can see some of your information. The invitation says
+                        whether you work on commission or rent a booth, which plan comes with
+                        your place, and who pays for it:
                     </p>
                     <ul className="list-disc mt-3">
                         <li>
                         Everyone on the team can see your name, your role, your working
                         hours, and when you are busy. The salon’s owner and managers can
-                        also see your email address.
+                        also see your email address, the terms you agreed to, and whether
+                        you have the plan that comes with them.
                         </li>
                         <li>
                         If you agree to share your appointments, the owner, managers, and
-                        front desk can see, book, and change them from that day on,
+                        assistants can see, book, and change them from that day on,
                         including their prices and notes. They can also look up your
                         clients’ names and phone numbers. The owner and managers can see
                         your sales totals.
                         </li>
                         <li>
+                        If you agree to work on commission, clients who have a visit booked
+                        with you from that day on are also the salon’s clients. The owner,
+                        managers, and assistants can see their name, phone number, email
+                        address, and those visits with their services and prices. They cannot
+                        see your formulas, notes, photos, or documents.
+                        </li>
+                        <li>
+                        If you rent a booth, the salon cannot see your clients, appointments,
+                        or sales. The owner and managers can keep a record of your booth rent
+                        and of when you paid it, which you can see too.
+                        </li>
+                        <li>
                         If you agree to let the salon collect your client payments, those
                         payments go to the salon’s own Square or Stripe account. The
-                        owner, managers, and front desk can take them. The owner and
+                        owner, managers, and assistants can take them. The owner and
                         managers can see which client paid, for which services, how much,
                         and any tip.
                         </li>
@@ -241,8 +256,12 @@ export default function PrivacyPolicy() {
                         salon keeps its record of the payments it collected, including your
                         name, the client’s name, and the services, after you leave the team
                         or delete your account. If you shared your appointments, the salon
-                        also keeps your daily sales totals up to the day you leave, without
-                        any client information, until you delete your account.
+                        also keeps your daily sales totals up to the day you leave, until you
+                        delete your account. If you worked on commission, the salon also keeps
+                        its record of the clients described above and their visits up to that
+                        day. That record stays with the salon after you delete your account,
+                        without your name. The salon keeps nothing about a booth renter’s
+                        clients. A salon’s records are deleted when it is closed.
                     </p>
 
                     <h2 className="mt-6 text-3xl font-bold">

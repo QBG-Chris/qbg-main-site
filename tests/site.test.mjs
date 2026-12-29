@@ -150,6 +150,10 @@ const price = {
   recurring: { interval: "month", interval_count: 1 },
 };
 const plans = importTS("lib/plan.ts");
+const utils = importTS("lib/utils.ts");
+const teamRoles = importTS("lib/organization-roles.ts", { "@/lib/utils": utils });
+const teamTerms = importTS("lib/team-terms.ts", { "@/lib/organization-roles": teamRoles, "@/lib/plan": plans, "@/lib/utils": utils });
+const salonSections = importTS("lib/salon-sections.ts");
 // The tests' own amounts, so they don't depend on what a year really costs.
 const yearlyCents = { plus: 8900, pro: 18900 };
 const setYearly = (cents) => { for (const plan of plans.PAID_PLANS) plans.PLANS[plan].year.cents = cents?.[plan] ?? null; };
@@ -502,7 +506,7 @@ test("a team's billing opens only for the people who manage it", async () => {
   const asked = [];
   const subscription = {
     id: "sub_team", status: "active", cancel_at_period_end: false, customer: "cus_team",
-    items: { data: [{ quantity: 4, current_period_end: 1800000000, price }] },
+    items: { data: [{ quantity: 4, current_period_end: 1800000000, price }, { quantity: 2, current_period_end: 1800000000, price: plusPrice }] },
   };
   const stripe = {
     subscriptions: { retrieve: async (id) => (asked.push(id), subscription), update: async (...args) => asked.push(args) },
@@ -522,7 +526,7 @@ test("a team's billing opens only for the people who manage it", async () => {
 
   const { getBillingOverview, setPlanCancellation, billingPath } = selfService(stripe, { teamPlan, settleSalonPlan, manages: [team] });
   const { subscription: shown, plan } = await getBillingOverview(`team-${team}`);
-  assert.deepEqual([shown.cents, shown.seats, shown.canCancel, plan], [4 * 1899, 4, true, null]);
+  assert.deepEqual([shown.cents, shown.seats, shown.canCancel, plan], [4 * 1899 + 2 * 899, { plus: 2, pro: 4 }, true, null]);
   assert.ok(!asked.includes(account.customerId));
   await setPlanCancellation(`team-${team}`, true, null);
   assert.deepEqual(asked.at(-1), ["sub_team", { cancel_at_period_end: true }]);
@@ -533,7 +537,7 @@ test("a team's billing opens only for the people who manage it", async () => {
 });
 
 // lib/salon-plans.ts for a salon that Stripe and the database remember.
-function salonPlans({ people = 3, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [] } = {}) {
+function salonPlans({ people = 3, plus, plan = null, own = [], closed = false, subscription = {}, deliver, sessions = [] } = {}) {
   const asked = [];
   const mail = [];
   const subscriptions = {
@@ -545,6 +549,8 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
     sub_ending: { id: "sub_ending", status: "active", cancel_at_period_end: true, items: { data: [] } },
   };
   let saved = plan;
+  // Without `plus`, it's a database from before there was a choice.
+  const seats = { pro: people, plus };
   const stripe = {
     prices: { list: priceList },
     customers: { create: async (...args) => (asked.push(["customer", ...args]), { id: "cus_team" }) },
@@ -552,7 +558,12 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
       retrieve: async (id) => subscriptions[id],
       update: async (id, change) => {
         asked.push(["update", id, change]);
-        if (change.items) subscriptions[id].items.data[0].quantity = change.items[0].quantity;
+        for (const { id: item, price: added, quantity, deleted } of change.items ?? []) {
+          const { data } = subscriptions[id].items;
+          if (deleted) data.splice(data.findIndex((one) => one.id === item), 1);
+          else if (item) data.find((one) => one.id === item).quantity = quantity;
+          else data.push({ id: "si_new", quantity, current_period_end: 1800000000, price: [price, plusPrice].find((one) => one.id === added) });
+        }
         return subscriptions[id];
       },
       cancel: async (...args) => asked.push(["cancel", ...args]),
@@ -567,7 +578,7 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
   };
   const service = {
     rpc: async (name) => name === "salon_plan_state"
-      ? { data: closed ? null : { name: "Studio Q. https://evil.example", people, plan: saved, own_plans: own }, error: null }
+      ? { data: closed ? null : { name: "Studio Q. https://evil.example", people: seats.pro, plus_people: seats.plus, plan: saved, own_plans: own }, error: null }
       : { data: [team], error: null },
     from: (table) => {
       assert.equal(table, "salon_plans");
@@ -583,7 +594,7 @@ function salonPlans({ people = 3, plan = null, own = [], closed = false, subscri
     "@/lib/salon/access": { salonService: () => service },
     stripe: class { constructor() { return stripe; } },
   });
-  return { ...module, asked, mail, subscriptions, saved: () => saved };
+  return { ...module, asked, mail, subscriptions, seats, saved: () => saved };
 }
 
 test("a salon's bill has a seat for each person on the team", async () => {
@@ -597,6 +608,30 @@ test("a salon's bill has a seat for each person on the team", async () => {
   assert.equal(asked.length, 1);
 });
 
+test("a salon's bill has an item for each plan someone has from it", async () => {
+  const { settleSalonPlan, asked, saved, seats } = salonPlans({ people: 1, plus: 2 });
+  const settle = async (now) => {
+    Object.assign(seats, now);
+    asked.length = 0;
+    await settleSalonPlan(team, "sub_team");
+    return [asked.map(([, , { items }]) => items), [saved().seats, saved().plus_seats]];
+  };
+  // Plus is added beside Pro, and later changes with it in one go.
+  assert.deepEqual(await settle({}), [[[{ price: plusPrice.id, quantity: 2 }, { id: "si_1", quantity: 1 }]], [1, 2]]);
+  assert.deepEqual(await settle({}), [[], [1, 2]]);
+  assert.deepEqual(await settle({ pro: 2, plus: 1 }), [[[{ id: "si_new", quantity: 1 }, { id: "si_1", quantity: 2 }]], [2, 1]]);
+  // A plan nobody has any more comes off the bill.
+  assert.deepEqual(await settle({ pro: 0 }), [[[{ id: "si_1", deleted: true }]], [0, 1]]);
+  // With nobody left, the last item waits at nothing, because a subscription has to have one.
+  assert.deepEqual(await settle({ plus: 0 }), [[[{ id: "si_new", quantity: 0 }]], [0, 0]]);
+  assert.deepEqual(await settle({ pro: 1 }), [[[{ id: "si_new", deleted: true }, { price: price.id, quantity: 1 }]], [1, 0]]);
+
+  // A database that doesn't know about Plus isn't asked to save it.
+  const older = salonPlans({ people: 3 });
+  await older.settleSalonPlan(team, "sub_team");
+  assert.equal("plus_seats" in older.saved(), false);
+});
+
 test("people who pay for themselves stop once their salon pays", async () => {
   const own = [{ subscription_id: "sub_sam", email: "sam@example.org" }, { subscription_id: "sub_ending", email: "bea@example.org" }];
   const { settleSalonPlan, asked, mail, saved } = salonPlans({ own });
@@ -604,7 +639,10 @@ test("people who pay for themselves stop once their salon pays", async () => {
   // What they've paid for isn't cut short, and one that already ends is left alone.
   assert.deepEqual(asked, [["release", "sched_1"], ["update", "sub_sam", { cancel_at_period_end: true }]]);
   assert.deepEqual(mail.map(({ to }) => to.address), ["sam@example.org"]);
-  assert.match(mail[0].text, /BlendIQ Plus won’t renew.*January 15, 2027/);
+  assert.match(mail[0].text, /now pays for your BlendIQ Pro.*BlendIQ Plus won’t renew.*January 15, 2027/);
+  const plusSeat = salonPlans({ plus: 1, own: [{ ...own[0], seat: "plus" }] });
+  await plusSeat.settleSalonPlan(team, "sub_team");
+  assert.match(plusSeat.mail[0].text, /now pays for your BlendIQ Plus\./);
   assert.doesNotMatch(mail[0].subject + mail[0].text, /evil\.example/);
   assert.equal(saved().is_settled, true);
 
@@ -656,7 +694,7 @@ test("a salon's plan is never mixed up with another one", async () => {
 test("a team's checkout is for everyone on it, and only one is open", async () => {
   const manager = { id: "user-1", email: "sam@example.org" };
   const { openSalonCheckout, finishSalonCheckout, asked, saved } = salonPlans({ people: 4, sessions: [{ id: "cs_old" }] });
-  assert.equal(await openSalonCheckout(team, manager), "secret");
+  assert.deepEqual(await openSalonCheckout(team, manager), { clientSecret: "secret" });
   const [[, customer], expired, [, session]] = asked;
   assert.deepEqual(customer.metadata, { qbg_team: team });
   assert.deepEqual(expired, ["expire", "cs_old"]);
@@ -668,7 +706,39 @@ test("a team's checkout is for everyone on it, and only one is open", async () =
   await finishSalonCheckout(team, "cs_test_1");
   assert.equal(saved().status, "active");
   await assert.rejects(finishSalonCheckout("other", "cs_test_1"), /isn’t finished/);
-  assert.equal(await openSalonCheckout(team, manager), null);
+  assert.equal(await openSalonCheckout(team, manager), "paying");
+
+  const lines = async (seats) => {
+    const salon = salonPlans(seats);
+    const result = await salon.openSalonCheckout(team, manager);
+    return [result.clientSecret ?? result, salon.asked.find(([what]) => what === "checkout")?.[1].line_items];
+  };
+  assert.deepEqual(await lines({ people: 1, plus: 3 }), ["secret", [{ price: plusPrice.id, quantity: 3 }, { price: price.id, quantity: 1 }]]);
+  assert.deepEqual(await lines({ people: 0, plus: 1 }), ["secret", [{ price: plusPrice.id, quantity: 1 }]]);
+  assert.deepEqual(await lines({ people: 0, plus: 0 }), ["nobody", undefined]);
+});
+
+test("a salon that gives someone Plus leaves them free to buy Pro", async () => {
+  const services = { prices: { list: priceList }, checkout: { sessions: { create: async () => ({ client_secret: "secret" }) } } };
+  const buy = async (paidBy, plan) => (await billingRoute("checkout", { ...account, paidBy }, services)(post({ plan }))).status;
+  const salon = { name: "Studio", endsAt: null };
+  assert.deepEqual([await buy({ ...salon, plan: "plus" }, "plus"), await buy({ ...salon, plan: "plus" }, "pro")], [409, 200]);
+  assert.deepEqual([await buy({ ...salon, plan: "pro" }, "plus"), await buy({ ...salon, plan: "pro" }, "pro")], [409, 409]);
+
+  // Someone who already pays for more manages their own plan as usual.
+  const payer = async (own, seat) => {
+    const { getBillingAccount } = importTS("lib/billing.ts", {
+      "server-only": {}, "@/lib/plan": plans, "@/lib/auth": { getCurrentUser: async () => account.user },
+      "@/app/supabase/server": async () => ({
+        from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: own }) }) }) }),
+        rpc: async () => ({ data: seat && { name: "Studio", ends_at: null, tier: seat } }),
+      }),
+    });
+    return (await getBillingAccount()).paidBy?.plan;
+  };
+  const pro = { status: "active", tier: "pro" };
+  assert.deepEqual([await payer(null, "plus"), await payer(null, "pro"), await payer(null, null)], ["plus", "pro", undefined]);
+  assert.deepEqual([await payer(pro, "plus"), await payer(pro, "pro"), await payer({ ...pro, status: "canceled" }, "plus")], [undefined, "pro", "plus"]);
 });
 
 test("BlendIQ can say that a team changed, and the daily check needs its secret", async () => {
@@ -1775,7 +1845,6 @@ test("salon roster access is restricted to owners and admins", async () => {
   }
 });
 
-const teamRoles = importTS("lib/organization-roles.ts", { "@/lib/utils": importTS("lib/utils.ts") });
 
 test("dashboard guard requires the configured organization and an allowed role", async () => {
   const shared = {
@@ -1783,6 +1852,7 @@ test("dashboard guard requires the configured organization and an allowed role",
     "@/app/supabase/server": () => ({}),
     "@/lib/auth": { requireUser: async () => account.user },
     "@/lib/organization-roles": teamRoles,
+    "@/lib/salon-sections": salonSections,
   };
   const { normalizeRole } = importTS("lib/organizations.ts", shared);
   const membership = { organizationId: "qbg", role: "member" };
@@ -1818,13 +1888,34 @@ function organizations(respond) {
   const { createClient } = load("@supabase/supabase-js");
   if (respond) mock.method(globalThis, "fetch", async (url) => respond(new URL(url).pathname.split("/").at(-1)));
   return importTS("lib/organizations.ts", {
+    "@/lib/salon-sections": salonSections,
     "server-only": {},
     "next/navigation": { notFound() { throw new Error("Not found"); } },
     "@/app/supabase/server": async () => createClient("https://db.example", "mock"),
     "@/lib/auth": { getCurrentUser: async () => account.user, requireUser: async () => account.user },
     "@/lib/organization-roles": teamRoles,
+    "@/lib/salon-sections": salonSections,
   });
 }
+
+test("each page of a salon opens for the people it's for", async () => {
+  const commission = { employment_type: "commission", membership: "plus", billing: "organization" };
+  const renter = { employment_type: "booth_renter", membership: "pro", billing: "individual" };
+  const pages = (role, terms) => salonSections.SALON_SECTIONS.filter(({ id }) => salonSections.canOpen({ role, ...terms }, id)).map(({ id }) => id);
+  // The same as in the app's salon_pages_test.dart.
+  for (const [role, terms] of [["owner"], ["admin", commission], ["admin", renter]]) assert.equal(pages(role, terms).length, 10);
+  assert.deepEqual(pages("stylist", commission), ["team", "calendar", "services", "inventory", "finances"]);
+  assert.deepEqual(pages("front_desk", commission), ["team", "calendar", "clients", "services", "inventory"]);
+  assert.deepEqual(pages("booth_renter", renter), ["team", "calendar", "finances"]);
+  assert.deepEqual(pages("member"), ["team", "calendar"]);
+
+  const place = { organization_id: "salon-1", role: "stylist", ...commission };
+  const { requireOrganizationMember, requireSection } = organizations(() => Response.json({ teams: [place], invitations: [] }));
+  assert.equal((await requireOrganizationMember("salon-1")).place.role, "stylist");
+  await requireSection("salon-1", "finances");
+  await assert.rejects(requireSection("salon-1", "settings"), /Not found/);
+  await assert.rejects(requireOrganizationMember("salon-2"), /Not found/);
+});
 
 test("an organization's members page opens only for its own owner and managers", async () => {
   const row = { member_id: "member-1", organization_id: "salon-1", organization: { organization_name: "Salon" } };
@@ -1858,9 +1949,17 @@ test("owners and managers are only offered changes that the database allows", ()
     assert.deepEqual([assignableRoles(role), changeable(role)], [[], []]);
 });
 
+const teamFunctions = () => {
+  const { createClient } = load("@supabase/supabase-js");
+  return importTS("lib/team-functions.ts", {
+    "server-only": {}, "@/app/supabase/server": async () => createClient("https://db.example", "mock"),
+  });
+};
+// Next.js leaves an action by throwing.
+const redirect = (path) => { throw new Error("Redirected to " + path); };
+
 // Run the organization actions, recording each database function they call.
 function organizationActions(respond = () => new Response(null, { status: 204 }), people = { members: [], invitations: [] }) {
-  const { createClient } = load("@supabase/supabase-js");
   const calls = [];
   const refreshed = [];
   const guard = mock.fn(async () => ({ user: account.user, membership: { organizationName: "Salon" } }));
@@ -1873,81 +1972,163 @@ function organizationActions(respond = () => new Response(null, { status: 204 })
   const actions = importTS("app/account/organizations/actions.ts", {
     "@/lib/salon-plans": { settleAfterChange },
     "next/cache": { revalidatePath: (path) => refreshed.push(path) },
-    "@/app/supabase/server": async () => createClient("https://db.example", "mock"),
+    "next/navigation": { redirect },
     "@/lib/auth": { requireUser: async () => account.user },
     "@/lib/organization-invitations": { emailInvitation },
     "@/lib/organizations": {
       organizationPath: (id) => "/organizations/" + id, requireOrganizationManager: guard,
+      requireOrganizationMember: async () => ({ user: account.user, place: { member_id: "member-me" } }),
       getOrganizationPeople: async () => people, offerTo: organizations().offerTo,
       getMyInvitations: async () => [{ invitation_id: "invitation-1", organization_id: "salon-1" }],
     },
-    "@/lib/utils": importTS("lib/utils.ts"),
+    "@/lib/team-functions": teamFunctions(),
+    "@/lib/team-terms": teamTerms,
+    "@/lib/utils": utils,
   });
   return { ...actions, calls, refreshed, guard, emailInvitation, settleAfterChange };
 }
-function roleForm(role, email) {
+const formOf = (fields) => {
   const form = new FormData();
-  form.set("role", role);
-  if (email) form.set("email", email);
+  for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) form.append(name, one);
   return form;
-}
+};
+const commission = { employment_type: "commission", role: "stylist", membership: "plus", billing: "organization" };
+const renting = { employment_type: "booth_renter", role: "stylist", membership: "pro", billing: "individual" };
+const asArguments = ({ role, employment_type, membership, billing }) =>
+  ({ p_role: role, p_employment_type: employment_type, p_membership: membership, p_billing: billing });
 
 test("organization changes go through the database's team functions and only for managers", async () => {
-  const { invitePerson, changeRole, removeMember, handOver, withdrawInvitation, calls, refreshed, guard } = organizationActions();
+  const { invitePerson, changeTerms, removeMember, handOver, withdrawInvitation, changeOwnerBilling, calls, refreshed, guard } = organizationActions();
   const changes = [
-    () => invitePerson("salon-1", {}, roleForm("stylist", " Sam@example.org ")),
-    () => changeRole("salon-1", "member-1", {}, roleForm("front_desk")),
+    () => invitePerson("salon-1", {}, formOf({ email: " Sam@example.org ", ...commission })),
+    () => invitePerson("salon-1", {}, formOf({ email: "bea@example.org", role: "booth_renter", only_role: "yes" })),
+    () => changeTerms("salon-1", "member-1", {}, formOf(renting)),
     () => removeMember("salon-1", "member-1"),
     () => handOver("salon-1", "member-1"),
     () => withdrawInvitation("salon-1", "invitation-1"),
+    () => changeOwnerBilling("salon-1", {}, formOf({ billing: "organization" })),
   ];
   for (const change of changes) assert.ok((await change()).success);
   assert.deepEqual(calls, [
-    ["invite_to_team", { p_organization_id: "salon-1", p_email: "sam@example.org", p_role: "stylist" }],
-    ["set_team_role", { p_member_id: "member-1", p_role: "front_desk" }],
+    ["invite_team_member", { p_organization_id: "salon-1", p_email: "sam@example.org", ...asArguments(commission) }],
+    // One from before there were terms is sent again as it was.
+    ["invite_to_team", { p_organization_id: "salon-1", p_email: "bea@example.org", p_role: "booth_renter" }],
+    ["set_team_terms", { p_organization_id: "salon-1", p_member_id: "member-1", ...asArguments(renting) }],
     ["remove_team_member", { p_member_id: "member-1" }],
     ["hand_over_team", { p_member_id: "member-1" }],
     ["withdraw_team_invitation", { p_invitation_id: "invitation-1" }],
+    ["set_owner_billing", { p_organization_id: "salon-1", p_billing: "organization" }],
   ]);
-  assert.deepEqual(refreshed, Array(5).fill("/organizations/salon-1"));
+  assert.deepEqual(refreshed, Array(7).fill("/organizations/salon-1"));
 
   guard.mock.mockImplementation(async () => { throw new Error("Not found"); });
   for (const change of changes) await assert.rejects(change(), /Not found/);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 7);
 });
 
-test("a salon's bill is checked after someone joins or leaves, and not otherwise", async () => {
-  let respond = () => new Response(null, { status: 204 });
-  const { answerInvitation, removeMember, changeRole, settleAfterChange } = organizationActions(() => respond());
-  await answerInvitation("invitation-1", "stylist", false);
-  await changeRole("salon-1", "member-1", {}, roleForm("front_desk"));
-  assert.equal(settleAfterChange.mock.callCount(), 0);
-  await answerInvitation("invitation-1", "stylist", true);
-  await removeMember("salon-1", "member-1");
-  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), [["salon-1"], ["salon-1"]]);
-  respond = () => Response.json({ code: "P0001", message: "No." }, { status: 400 });
-  await answerInvitation("invitation-1", "stylist", true);
-  await removeMember("salon-1", "member-1");
+test("commission is always billed to the organization, and every choice has to be made", async () => {
+  const { invitePerson, changeTerms, changeOwnerBilling, calls } = organizationActions();
+  // Browsers leave a locked field out, and someone could send the other one.
+  for (const billing of [undefined, "individual"]) {
+    const { employment_type, membership, role } = commission;
+    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", employment_type, membership, role, ...(billing && { billing }) }));
+    assert.equal(calls.at(-1)[1].p_billing, "organization");
+  }
+  const sent = calls.length;
+  for (const missing of ["employment_type", "role", "membership", "billing"]) {
+    for (const value of ["", "everything"]) {
+      assert.match((await changeTerms("salon-1", "member-1", {}, formOf({ ...renting, [missing]: value }))).error, /Choose an employment type/);
+      assert.match((await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...renting, [missing]: value }))).error, /Choose an employment type/);
+    }
+  }
+  assert.match((await changeOwnerBilling("salon-1", {}, formOf({ billing: "nobody" }))).error, /who pays/);
+  assert.equal(calls.length, sent);
+});
+
+test("the billing page changes a plan and leaves the rest of someone's terms alone", async () => {
+  const members = [
+    { member_id: "sam", role: "stylist", ...commission }, { member_id: "bea", ...renting, role: "booth_renter" }, { member_id: "kit", role: "stylist" },
+  ];
+  const { changeSeat, calls, settleAfterChange } = organizationActions(() => Response.json("changed"), { members, invitations: [] });
+  await changeSeat("salon-1", "sam", {}, formOf({ membership: "pro", billing: "individual" }));
+  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "sam", ...asArguments({ ...commission, membership: "pro" }) });
+  await changeSeat("salon-1", "bea", {}, formOf({ membership: "plus", billing: "organization" }));
+  assert.deepEqual(calls.at(-1)[1], { p_organization_id: "salon-1", p_member_id: "bea", ...asArguments({ ...renting, membership: "plus", billing: "organization" }) });
   assert.equal(settleAfterChange.mock.callCount(), 2);
+  // Someone from before there were terms has to be given the rest first.
+  assert.match((await changeSeat("salon-1", "kit", {}, formOf({ membership: "pro", billing: "organization" }))).error, /under Team first/);
+  assert.equal(calls.length, 2);
 });
 
-test("a role that shares someone's calendar is emailed to them to accept, not reported as changed", async () => {
+test("a salon's bill is checked after its people change, and not otherwise", async () => {
+  let respond = () => new Response(null, { status: 204 });
+  const { answerInvitation, removeMember, changeTerms, handOver, leaveTeam, settleAfterChange, calls } = organizationActions(() => respond());
+  const shown = { role: "stylist", terms: commission };
+  await answerInvitation("invitation-1", shown, false);
+  assert.equal(settleAfterChange.mock.callCount(), 0);
+  await answerInvitation("invitation-1", shown, true);
+  await removeMember("salon-1", "member-1");
+  await changeTerms("salon-1", "member-1", {}, formOf(commission));
+  // The new owner gets Pro.
+  await handOver("salon-1", "member-1");
+  await assert.rejects(leaveTeam("salon-1"), /Redirected to \/account/);
+  assert.deepEqual(calls.at(-1), ["remove_team_member", { p_member_id: "member-me" }]);
+  assert.deepEqual(settleAfterChange.mock.calls.map((call) => call.arguments), Array(5).fill(["salon-1"]));
+  respond = () => Response.json("asked");
+  await changeTerms("salon-1", "member-1", {}, formOf(commission));
+  respond = () => Response.json({ code: "P0001", message: "No." }, { status: 400 });
+  await answerInvitation("invitation-1", shown, true);
+  await removeMember("salon-1", "member-1");
+  assert.deepEqual(await handOver("salon-1", "member-1"), { error: "No." });
+  assert.deepEqual(await leaveTeam("salon-1"), { error: "No." });
+  assert.equal(settleAfterChange.mock.callCount(), 5);
+});
+
+test("an invitation is accepted on the terms that were shown", async () => {
+  const { answerInvitation, calls } = organizationActions();
+  // A stylist who rents a booth is stored with a role of their own, which is what the database compares.
+  await answerInvitation("invitation-1", { role: "booth_renter", terms: renting }, true);
+  assert.deepEqual(calls.at(-1), ["answer_team_terms", {
+    p_invitation_id: "invitation-1", p_accept: true, p_terms: { ...renting, role: "booth_renter" },
+  }]);
+  await answerInvitation("invitation-1", { role: "stylist", terms: null }, true);
+  assert.deepEqual(calls.at(-1), ["answer_team_invitation", { p_invitation_id: "invitation-1", p_role: "stylist", p_accept: true }]);
+
+  const { termsOf, agreement, billingAgreement } = teamTerms;
+  assert.deepEqual(termsOf({ ...renting, role: "booth_renter" }), renting);
+  assert.equal(termsOf({ role: "stylist", employment_type: null, membership: null, billing: null }), null);
+  assert.match(agreement(commission).join(" "), /are the salon’s.*keeps that record if you leave/);
+  assert.match(agreement(renting).join(" "), /The salon keeps nothing if you leave/);
+  assert.match(billingAgreement(renting, { hasPlan: false, salonIsPaying: true }), /\$18\.99 a month/);
+  assert.match(billingAgreement(commission, { hasPlan: false, salonIsPaying: false }), /starting once it has set up billing/);
+});
+
+test("a new salon is created once and opens its settings", async () => {
+  let respond = () => new Response(null, { status: 204 });
+  const { createSalon, calls } = organizationActions(() => respond());
+  await assert.rejects(createSalon("salon-9", {}, formOf({ name: " Fern " })), /Redirected to \/organizations\/salon-9\/settings/);
+  assert.deepEqual(calls, [["create_team", { p_organization_id: "salon-9", p_name: "Fern" }]]);
+  respond = () => Response.json({ code: "P0001", message: "Teams are part of BlendIQ Pro." }, { status: 400 });
+  assert.deepEqual(await createSalon("salon-9", {}, formOf({ name: "Fern" })), { error: "Teams are part of BlendIQ Pro." });
+});
+
+test("terms that share or cost more are emailed to accept, not reported as changed", async () => {
   let outcome = "changed";
-  const offer = { invitation_id: "invitation-2", email: "sam@example.org", role: "stylist" };
+  const offer = { invitation_id: "invitation-2", email: "sam@example.org", ...commission };
   const people = {
     members: [{ member_id: "member-1", email: "Sam@example.org" }, { member_id: "member-2", email: null }],
     invitations: [{ invitation_id: "invitation-1", email: "kit@example.org", role: "admin" }, offer],
   };
-  const { changeRole, emailInvitation } = organizationActions(() => Response.json(outcome), people);
-  const change = (member = "member-1") => changeRole("salon-1", member, {}, roleForm("stylist"));
-  assert.match((await change()).success, /Role changed/);
+  const { changeTerms, emailInvitation } = organizationActions(() => Response.json(outcome), people);
+  const change = (member = "member-1") => changeTerms("salon-1", member, {}, formOf(commission));
+  assert.match((await change()).success, /Saved/);
   assert.equal(emailInvitation.mock.callCount(), 0);
 
   outcome = "asked";
-  assert.match((await change()).success, /have to accept this role first.* We’ve emailed them/);
+  assert.match((await change()).success, /have to accept this first.* We’ve emailed them/);
   assert.deepEqual(emailInvitation.mock.calls[0].arguments, [offer, { sender: account.user, organizationName: "Salon", isMember: true }]);
   emailInvitation.mock.mockImplementation(async () => "sender");
-  assert.match((await change()).error, /have to accept this role first.*limit of 20.* Let them know/);
+  assert.match((await change()).error, /have to accept this first.*limit of 20.* Let them know/);
   // Without an address to write to, the offer still stands.
   assert.match((await change("member-2")).error, /couldn’t be sent\. Let them know/);
   assert.equal(emailInvitation.mock.callCount(), 2);
@@ -1955,10 +2136,10 @@ test("a role that shares someone's calendar is emailed to them to accept, not re
 
 test("a saved invitation says whether it was emailed, and why not", async () => {
   const { invitePerson, emailInvitation, calls } = organizationActions(() => Response.json("invitation-1"));
-  const invite = () => invitePerson("salon-1", {}, roleForm("stylist", "sam@example.org"));
+  const invite = () => invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...commission }));
   assert.deepEqual(await invite(), { success: "Invitation sent to sam@example.org." });
   assert.deepEqual(emailInvitation.mock.calls[0].arguments, [
-    { invitation_id: "invitation-1", email: "sam@example.org", role: "stylist" },
+    { invitation_id: "invitation-1", email: "sam@example.org", ...commission },
     { sender: account.user, organizationName: "Salon", isMember: false },
   ]);
   for (const [result, reason] of [["recipient", /3 invitation emails/], ["sender", /limit of 20/], ["failed", /couldn’t be sent/]]) {
@@ -1975,7 +2156,9 @@ test("a saved invitation says whether it was emailed, and why not", async () => 
 test("an invitation the database refuses is never emailed", async () => {
   const { invitePerson, emailInvitation } = organizationActions(() =>
     Response.json({ code: "P0001", message: "This person is already on your team." }, { status: 400 }));
-  assert.deepEqual(await invitePerson("salon-1", {}, roleForm("stylist", "sam@example.org")), { error: "This person is already on your team." });
+  assert.deepEqual(
+    await invitePerson("salon-1", {}, formOf({ email: "sam@example.org", ...commission })), { error: "This person is already on your team." },
+  );
   assert.equal(emailInvitation.mock.callCount(), 0);
 });
 
@@ -1995,11 +2178,13 @@ function invitationEmails({ claim = "send", deliver = async ({ to }) => ({ accep
       return deliver(message);
     }),
     "@/lib/organization-roles": teamRoles,
+    "@/lib/plan": plans,
+    "@/lib/team-terms": teamTerms,
     "@/lib/seo": { SITE_URL: site },
     "@/lib/salon/access": { salonService: () => createClient("https://db.example", "mock") },
   });
-  const send = ({ email = "sam@example.org", organizationName = "Lee’s Salon", isMember = false, sender = {} } = {}) => emailInvitation(
-    { invitation_id: "invitation-1", email, role: "stylist" },
+  const send = ({ email = "sam@example.org", organizationName = "Lee’s Salon", isMember = false, sender = {}, terms } = {}) => emailInvitation(
+    { invitation_id: "invitation-1", email, role: "stylist", ...terms },
     { organizationName, isMember, sender: { ...account.user, email: "lee@example.org", email_confirmed_at: "2026-12-01", ...sender } },
   );
   return { send, claims, mail };
@@ -2020,6 +2205,11 @@ test("invitation emails name their sender and only link to the account page", as
   }
   assert.equal(await send({ isMember: true }), "sent");
   assert.match(mail[1].text, /offered you the Stylist role.*Until then, your role stays the same/);
+  // Nobody should have to sign in to learn that they'd be paying.
+  await send({ terms: { ...renting, role: "booth_renter" } });
+  assert.match(mail[2].text, /Your role would be Stylist\. It’s for booth renter work, with BlendIQ Pro paid by you\./);
+  await send({ terms: commission });
+  assert.match(mail[3].text, /for commission work, with BlendIQ Plus paid by the salon\./);
 });
 
 test("an organization's name can't add links, markup or a message to the email", async () => {
@@ -2304,21 +2494,124 @@ test("BlendIQ can have an invitation to a book emailed", async () => {
 
 test("refusals from the team functions are repeated and other failures stay private", async () => {
   let error = { code: "P0001", message: "Only the owner can change a manager." };
-  const { changeRole, answerInvitation, calls, refreshed } = organizationActions(() => Response.json(error, { status: 400 }));
-  assert.deepEqual(await changeRole("salon-1", "member-1", {}, roleForm("stylist")), { error: error.message });
+  const { changeTerms, answerInvitation, calls, refreshed } = organizationActions(() => Response.json(error, { status: 400 }));
+  const shown = { role: "stylist", terms: null };
+  assert.deepEqual(await changeTerms("salon-1", "member-1", {}, formOf(commission)), { error: error.message });
   // Someone else may have changed the team first, so the page catches up either way.
   assert.deepEqual(refreshed, ["/organizations/salon-1"]);
 
   // The database compares the role with the one that was shown before anything is shared.
-  assert.deepEqual(await answerInvitation("invitation-1", "stylist", true), { error: error.message });
+  assert.deepEqual(await answerInvitation("invitation-1", shown, true), { error: error.message });
   assert.deepEqual(calls.at(-1), ["answer_team_invitation", { p_invitation_id: "invitation-1", p_role: "stylist", p_accept: true }]);
 
   const logged = mock.method(console, "error", () => {});
   error = { code: "42501", message: "permission denied for schema team_private" };
-  const { error: shown } = await answerInvitation("invitation-1", "stylist", false);
-  assert.match(shown, /Refresh the page/);
-  assert.doesNotMatch(shown, /team_private/);
+  const { error: message } = await answerInvitation("invitation-1", shown, false);
+  assert.match(message, /Refresh the page/);
+  assert.doesNotMatch(message, /team_private/);
   assert.equal(logged.mock.callCount(), 1);
+});
+
+// Run the actions of a salon's workspace, recording each database function they call.
+function salonActions(respond = () => new Response(null, { status: 204 })) {
+  const calls = [];
+  mock.method(globalThis, "fetch", async (url, request) => {
+    const name = new URL(url).pathname.split("/").at(-1);
+    calls.push([name, JSON.parse(request.body)]);
+    return respond(name);
+  });
+  const booths = importTS("lib/booth-rentals.ts");
+  const actions = importTS("app/account/organizations/salon-actions.ts", {
+    "next/cache": { revalidatePath() {} }, "next/navigation": { redirect },
+    "@/lib/auth": { requireUser: async () => account.user },
+    "@/lib/booth-rentals": booths,
+    "@/lib/organizations": { organizationPath: (id) => "/organizations/" + id },
+    "@/lib/salon-data": importTS("lib/salon-data.ts", { "@/lib/booth-rentals": booths }),
+    "@/lib/team-functions": teamFunctions(), "@/lib/utils": utils,
+  });
+  return { ...actions, calls };
+}
+const item = "55555555-5555-4555-8555-555555555555";
+
+test("a salon's details are saved a part at a time", async () => {
+  const { saveDetails, calls } = salonActions();
+  const save = (part, fields) => saveDetails(team, part, {}, formOf(fields));
+  const saved = () => calls.at(-1)[1].p_changes;
+  await save("business", { name: "Fern", was_name: "Fern", phone: " 555 ", email: "", website: "" });
+  assert.deepEqual(calls, [["save_salon_details", { p_organization_id: team, p_changes: { phone: "555", email: "", website: "" } }]]);
+  await save("business", { name: "Olive", was_name: "Fern" });
+  assert.deepEqual(calls[1], ["rename_team", { p_organization_id: team, p_name: "Olive" }]);
+  await save("hours", { open_0: "yes", opens_0: "09:00", closes_0: "17:30", opens_1: "09:00", closes_1: "08:00" });
+  assert.deepEqual(saved(), { hours: [{ day: 0, opens: "09:00", closes: "17:30" }] });
+  await save("policies", { min_notice_hours: "24", max_days_ahead: "", cancellation_hours: "48", policy_text: "Be on time." });
+  assert.deepEqual(saved(), { min_notice_hours: 24, max_days_ahead: null, cancellation_hours: 48, policy_text: "Be on time." });
+  await save("branding", { brand_color: "#112233" });
+  assert.deepEqual(saved(), { brand_color: null });
+  const count = calls.length;
+  assert.match((await save("hours", { open_2: "yes", opens_2: "17:00", closes_2: "09:00" })).error, /Wednesday has to close after it opens/);
+  assert.match((await save("policies", { min_notice_hours: "soon" })).error, /from the lists/);
+  assert.match((await save("business", { name: " " })).error, /name/);
+  assert.match((await save("everything", {})).error, /what to change/);
+  assert.match((await saveDetails("../other", "business", {}, formOf({ name: "x", was_name: "x" }))).error, /Choose a salon/);
+  assert.equal(calls.length, count);
+});
+
+test("a salon's texts only use what can be filled in, and fit in one text", async () => {
+  const { saveTemplate, saveTexts, calls } = salonActions((name) =>
+    name === "salon_details" ? Response.json({ text_templates: { booked: "Booked!", reminder: "Old" } }) : new Response(null, { status: 204 }));
+  const save = (id, fields) => saveTemplate(team, id, {}, formOf(fields));
+  for (const [text, problem] of [
+    ["", /Enter a message/], ["See you {{appointment_day}}", /Unknown variable: appointment_day/], ["See you {{appointment_date", /Complete the variable/],
+    ["x".repeat(161), /161 characters/],
+  ]) assert.match((await save("reminder", { text })).error, problem);
+  assert.match((await save("other", { text: "Hi" })).error, /Choose a text/);
+  assert.equal(calls.length, 0);
+  // Pasted curly quotes and dashes would cut a text short, so they're made plain. The others stay.
+  await save("reminder", { text: "We’re ready – {{ client_first_name }}" });
+  assert.deepEqual(calls.at(-1)[1].p_changes, { text_templates: { booked: "Booked!", reminder: "We're ready - {{ client_first_name }}" } });
+  await save("reminder", { text: "New", use_default: "yes" });
+  assert.deepEqual(calls.at(-1)[1].p_changes, { text_templates: { booked: "Booked!" } });
+  await saveTexts(team, {}, formOf({ sends_texts: "yes", confirmations: "yes", changes: "yes", waitlist: "yes" }));
+  assert.deepEqual(calls.at(-1)[1].p_changes, { sends_texts: true, text_kinds: { cancellations: false, reminders: false } });
+});
+
+test("services, stock, commission and rent are checked before they're saved", async () => {
+  const { saveService, saveStock, changeStock, saveCommission, saveRent, recordRent, undoRent, closeSalon, calls } = salonActions();
+  const service = { name: " Gloss ", price: "$1,045.50", minutes: "45", is_active: "yes", people: [item, "everyone"] };
+  await saveService(team, item, {}, formOf(service));
+  assert.deepEqual(calls.at(-1)[1], {
+    p_organization_id: team, p_service_id: item, p_people: [item],
+    p_service: { name: "Gloss", category: "", description: "", price: 1045.5, minutes: 45, price_is_from: false, is_active: true, for_everyone: false },
+  });
+  await saveStock(team, item, {}, formOf({ kind: "retail", name: "Oil", quantity: "2", low_at: "", cost: "4.10", price: "12" }));
+  assert.deepEqual(calls.at(-1)[1].p_item, { kind: "retail", name: "Oil", brand: "", size: "", quantity: 2, low_at: null, cost_cents: 410, price_cents: 1200 });
+  await changeStock(team, item, {}, formOf({ amount: "1.5", direction: "take" }));
+  assert.equal(calls.at(-1)[1].p_change, -1.5);
+  await saveCommission(team, item, {}, formOf({ service: "45.5%", retail: "10", starts_on: "2027-03-01" }));
+  assert.deepEqual(calls.at(-1), ["set_commission", { p_organization_id: team, p_member_id: item, p_service_percent: 45.5, p_retail_percent: 10, p_starts_on: "2027-03-01" }]);
+  await saveRent(team, item, {}, formOf({ amount: "$1,200.50", every: "month", starts_on: "2027-03-01" }));
+  assert.equal(calls.at(-1)[1].p_amount_cents, 120050);
+  await saveRent(team, item, {}, formOf({ amount: "0", every: "week", starts_on: "2027-03-01" }));
+  assert.equal(calls.at(-1)[1].p_amount_cents, 0);
+  await recordRent(team, item, "2027-03-01", {}, formOf({ paid_on: "2027-03-02", method: "Gold" }));
+  assert.deepEqual([calls.at(-1)[1].p_paid_on, calls.at(-1)[1].p_method], ["2027-03-02", null]);
+  await undoRent(team, item, "2027-03-01");
+  assert.equal(calls.at(-1)[1].p_paid_on, null);
+
+  const count = calls.length;
+  for (const wrong of [
+    saveService(team, item, {}, formOf({ ...service, name: "" })), saveService(team, item, {}, formOf({ ...service, price: "free" })),
+    saveService(team, item, {}, formOf({ ...service, minutes: "4" })), saveService(team, item, {}, formOf({ ...service, minutes: "" })),
+    saveStock(team, item, {}, formOf({ kind: "retail", name: "Oil", quantity: "-1" })), changeStock(team, item, {}, formOf({ amount: "0" })),
+    saveCommission(team, item, {}, formOf({ service: "101", retail: "10", starts_on: "2027-03-01" })),
+    saveCommission(team, item, {}, formOf({ service: "40", retail: "10", starts_on: "soon" })),
+    saveRent(team, item, {}, formOf({ amount: "", every: "week", starts_on: "2027-03-01" })),
+    saveRent(team, item, {}, formOf({ amount: "10", every: "day", starts_on: "2027-03-01" })),
+    closeSalon(team, {}, formOf({})),
+  ]) assert.ok((await wrong).error);
+  assert.equal(calls.length, count);
+  await assert.rejects(closeSalon(team, {}, formOf({ sure: "yes" })), /Redirected to \/account/);
+  assert.equal(calls.at(-1)[0], "close_team");
 });
 
 function accountMenu({ memberships = [], business = null, salon = null, invitations = [], locations = [], ...overrides } = {}) {
@@ -2367,14 +2660,15 @@ test("the account menu only offers the areas that a person's roles open", async 
     ...everyone, "/account/dashboard", "/account/dashboard/salon", "/account/organizations/qbg",
   ]);
   assert.deepEqual(menuPages(await accountMenu({ business: qbg("member"), memberships: [qbg("member")], locations })),
-    [...everyone, "/account/dashboard"]);
+    [...everyone, "/account/dashboard", "/account/organizations/qbg"]);
 
   assert.deepEqual(menuPages(await accountMenu({ salon: { role: "stylist" } })), [...everyone, "/account/salon"]);
   assert.deepEqual(menuPages(await accountMenu({ salon: { role: "booth_renter" } })),
     [...everyone, "/account/salon", "/account/salon/billing"]);
 
   const teams = [{ organizationId: "a", organizationName: "A", role: "admin" }, { organizationId: "b", organizationName: "B", role: "stylist" }];
-  assert.deepEqual(menuPages(await accountMenu({ memberships: teams })), [...everyone, "/account/organizations/a"]);
+  // Everyone can open the salons they're in, if only to see their terms and leave.
+  assert.deepEqual(menuPages(await accountMenu({ memberships: teams })), [...everyone, "/account/organizations/a", "/account/organizations/b"]);
 });
 
 test("the account menu counts invitations and leaves out what it can't load", async () => {

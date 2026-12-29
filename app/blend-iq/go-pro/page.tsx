@@ -3,7 +3,7 @@ import { PlanCheckout } from "@/components/checkout/plan-checkout";
 import { Button } from "@/components/ui/button";
 import { isAuthConfigured } from "@/lib/auth";
 import { getBillingAccount } from "@/lib/billing";
-import { checkoutPath, isPaidPlan, offersYearly, type PlanOption } from "@/lib/plan";
+import { checkoutPath, isPaidPlan, offersYearly, PLANS, salonCovers, type PlanOption } from "@/lib/plan";
 import { PlanChoice } from "./plan-choice";
 
 export default async function CheckoutPage({ searchParams }: {
@@ -29,9 +29,9 @@ export default async function CheckoutPage({ searchParams }: {
         <Button size="lg" className="w-full rounded-full" asChild>
           <Link href="/account/billing">Change your plan</Link>
         </Button>
-      ) : billing.paidBy && !billing.paidBy.endsAt ? (
+      ) : billing.paidBy && salonCovers(billing.paidBy, option.plan) ? (
         <p role="status" className="rounded-xl bg-muted p-4 text-center">
-          {billing.paidBy.name} pays for your BlendIQ Pro, so there’s nothing to buy.
+          {billing.paidBy.name} pays for your BlendIQ {PLANS[billing.paidBy.plan ?? "pro"].name}, so there’s nothing to buy.
         </p>
       ) : (
         // A checkout that's open is for the plan it was opened with.

@@ -32,7 +32,7 @@ BlendIQ unlocks a plan from that row: `tier` is `plus` or `pro`, `status` is
 `expires_at`. Checkout clears it, because a paid plan ends through its Stripe
 status. The database decides which plan counts, for the app and the booking site too
 (BlendIQ's `20261228180000_plans.sql`). The app shows the prices in
-`blend_iq/lib/src/widgets/subscription_gate.dart` and `teamPrice` in
+`blend_iq/lib/src/widgets/subscription_gate.dart` and `membershipCents` in
 `blend_iq/lib/src/services/subscription_service.dart`, so change them there too.
 
 People change plans on `/account/billing`, and choose there to pay monthly or yearly.
@@ -164,11 +164,15 @@ apply it after `teams`. Without it, nothing is emailed.
 
 ### Salons that pay for their team
 
-The owner or a manager can pay for everyone's BlendIQ Pro at
+Whoever runs a salon chooses Plus or Pro for each person, and whether the salon or the
+person pays. The salon always pays for people on commission. Its billing is turned on at
 `/account/organizations/[organizationId]/billing`. The salon has its own Stripe
-customer, and one subscription with a seat for each person on the team. Its metadata
-`qbg_team` holds the organization's ID, and the webhook never saves it as one person's
-plan.
+customer, and one subscription with an item for Plus and one for Pro, each with a seat
+for every person the salon pays for. Its metadata `qbg_team` holds the organization's ID,
+and the webhook never saves it as one person's plan.
+
+A plan nobody has any more is taken off the subscription. When the salon pays for nobody,
+its last item stays with 0 seats until it does again.
 
 `settleSalonPlan` in `lib/salon-plans.ts` makes the bill match the team and saves it in
 `salon_plans`. It also stops the plans that people on the team pay for themselves from
@@ -178,6 +182,19 @@ for anything that was missed. The daily run needs `CRON_SECRET`.
 
 Apply BlendIQ's `supabase/migrations/20261228220000_salon_plans.sql` first. Until then,
 that billing page says it's unavailable.
+
+### A salon's workspace
+
+`/account/organizations/[organizationId]` has the same sections as the BlendIQ app, for
+the same people (`lib/salon-sections.ts`): overview, team, calendar, clients, services,
+messaging, inventory, finances, billing and settings. Every page and form calls the
+database functions that the app calls, as the person who's signed in, and the database
+decides what they may see and change. `lib/team-terms.ts` and `lib/salon-data.ts` have
+the choices and words that are also in the app, so change both.
+
+Apply BlendIQ's four `20261229` migrations before deploying this. Without them the team
+page still opens, and the rest says that it's unavailable. The order is in BlendIQ's
+`supabase/operations/organization-workspace-rollout.md`.
 
 ## Client emails from BlendIQ
 

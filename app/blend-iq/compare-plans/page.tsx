@@ -30,7 +30,7 @@ const changes = [
   ["Moving up", "Pro starts as soon as you switch. You see what you’ll pay today before you agree to it."],
   ["Moving down or canceling", "You keep the plan you have until the end of the time you’ve paid for."],
   ["What you’ve saved", "Your clients, photos, documents, receipts and stock all stay, and you can still open them. You just can’t add more than your new plan has room for."],
-  ["Paying for a team", `Everyone on a team needs Pro, at ${monthlyPrice("pro")} a month each. The salon can pay for everyone, or each person can pay for their own.`],
+  ["Paying for a team", `The owner needs Pro. For everyone else, choose Plus at ${monthlyPrice("plus")} or Pro at ${monthlyPrice("pro")} a month, and whether the salon or the person pays. The salon always pays for people on commission.`],
 ];
 
 /**
