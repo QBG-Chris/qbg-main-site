@@ -117,7 +117,7 @@ export function TermsFields({ roles, initial, cost, current, adding = 1, rents =
         <Choices
           name="billing" legend="Who pays for their BlendIQ" options={BILLING_CHOICES} value={terms.billing} locked={locked}
           label={(choice) => BILLING_LABELS[choice]}
-          detail={locked ? "The organization always pays for people on commission."
+          detail={locked ? "The salon always pays for people on commission."
             : pays ? "They use one of the salon’s seats while they’re on the team."
             : "They pay for a Pro plan of their own, don’t use a seat, and keep it if they leave."}
           onChange={(billing) => choose({ billing })}

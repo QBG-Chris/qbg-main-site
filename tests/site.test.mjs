@@ -277,6 +277,16 @@ test("checkout sells a year only when everything has a price for it", async () =
   assert.equal(plans.checkoutPath(teamsYearly), "/blend-iq/go-pro?plan=teams&every=year");
 });
 
+test("the places that come with Teams are open until someone has or was offered them", () => {
+  const { openPlaces } = importTS("lib/plan.ts");
+  const open = (plan) => Object.values(openPlaces(plan && { salon_pays: true, ...plan }));
+  assert.deepEqual(open({ seats: 1, invited: 0, free_accounts: 0 }), [1, 3]);
+  assert.deepEqual(open({ seats: 1, invited: 1, free_accounts: 2 }), [0, 1]);
+  assert.deepEqual(open({ seats: 5, invited: 1, free_accounts: 3 }), [0, 0]);
+  // Nothing is offered while Teams is off, or when the counts aren't known.
+  assert.deepEqual([open({ salon_pays: false, seats: 1, free_accounts: 0 }), open({}), open(null)], [[0, 0], [0, 0], [0, 0]]);
+});
+
 test("the prices are the ones in Stripe, and each bookable person after two is a seat", () => {
   const { PLANS, TEAM_SEAT, PAID_PLANS, FREE_ACCOUNTS, offersYearly, yearlySaving, teamCents, describeTeam, seatPriceOf } = importTS("lib/plan.ts");
   assert.deepEqual(PAID_PLANS, ["pro", "teams"]);
@@ -2537,6 +2547,10 @@ test("only a manager can be someone who doesn't take clients, and then there's n
   // Sending the same invitation again goes through the same form.
   assert.deepEqual(termsFrom(formOf(Object.fromEntries(termFields(freeManager)))), freeManager);
   assert.deepEqual([freeAccountsFull(2), freeAccountsFull(0, 3)], [null, null]);
+  // How someone works for the salon only matters when they take clients.
+  assert.deepEqual([renting, { ...renting, role: "front_desk" }, { ...renting, role: "admin", takes_clients: false }, { role: "owner" }].map(teamTerms.placeLabel), [
+    "Stylist · Booth renter", "Assistant", "Manager", "Owner",
+  ]);
   assert.match(freeAccountsFull(3), /up to 3 free accounts, and 3 are taken/);
   assert.match(freeAccountsFull(1, 3), /1 is taken/);
   assert.match(agreement(freeManager).join(" "), /Nobody can book you here/);

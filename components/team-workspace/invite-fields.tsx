@@ -35,7 +35,11 @@ export type RentingSalon = {
 };
 
 /** Who to add, and the terms they're all offered. The cost is for everyone in the list. */
-export function InviteFields({ roles, cost, salon }: { roles: readonly TermRole[]; cost: SalonCost; salon?: RentingSalon }) {
+export function InviteFields({ roles, cost, salon, role = STANDARD_TERMS.role }: {
+  roles: readonly TermRole[]; cost: SalonCost; salon?: RentingSalon;
+  /** The role to start from. */
+  role?: TermRole;
+}) {
   const start = {
     people: 1, rents: Boolean(salon?.startsRenting || salon?.onlyRents), joins: (salon?.onlyRents ? "no" : "yes") as keyof typeof ON_BLENDIQ,
     method: "email" as keyof typeof METHODS, round: 0,
@@ -80,7 +84,7 @@ export function InviteFields({ roles, cost, salon }: { roles: readonly TermRole[
       ) : (
         <TermsFields
           roles={roles} cost={cost} adding={people} onlyRents={Boolean(salon) && rents && joins === "no"}
-          initial={salon?.startsRenting ? { ...STANDARD_TERMS, employment_type: "booth_renter", billing: "individual" } : STANDARD_TERMS}
+          initial={salon?.startsRenting ? { ...STANDARD_TERMS, employment_type: "booth_renter", billing: "individual" } : { ...STANDARD_TERMS, role }}
           onEmployment={(type) => change({ rents: type === "booth_renter" })}
         >
           {salon && rents && (
