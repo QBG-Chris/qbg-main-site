@@ -141,8 +141,8 @@ Password reset and salon setup come before signing in, so they are in
 heading uses the same words as its link, and nothing has a second menu of its own.
 
 - **Account** and **BlendIQ plan** are the person's own.
-- **Business** is Quantum Beauty Group's salon. It has the sections every salon has, with
-  **Locations** (owners) and **Salon onboarding** (owners and managers) among them.
+- **Business** is Quantum Beauty Group's salon. It has the sections every salon has, and
+  **Locations** for its owners.
 - Each other salon is a group under its own name. With several, one is unfolded at a time.
 - **Salon** has the portal for Quantum Beauty Group's stylists and booth renters.
 
@@ -174,8 +174,9 @@ lists a user's organizations, their roles, and invitations waiting for them.
 ### Team
 
 The owner and managers of any organization open **Team** in the account menu
-(`/account/organizations/[organizationId]`) to invite people, change their roles
-and remove them. Only the owner can choose managers or hand the organization over.
+(`/account/organizations/[organizationId]`) to invite people. Each person has one page
+there (`/team/[userId]`) to change their role and remove them. Only the owner can choose
+managers or hand the organization over.
 
 The page calls the database functions added by BlendIQ's `teams` migration
 (`20261225035954` in the shared Supabase project) as the signed-in person. Those
@@ -186,8 +187,10 @@ the same as theirs.
 - Invitations are open for 14 days. The person accepts on their account page or in
   BlendIQ, signed in with the address that was invited.
 - A role that opens someone's calendar to the team waits until they accept it.
-- Salon portal logins (`salon_accounts`) are a separate list. Changing someone in
-  one doesn't change them in the other.
+- A person is their sign-in. `getTeamDirectory` in `lib/team-directory.ts` puts together what
+  each one has: their place in BlendIQ, and at Quantum Beauty Group a salon portal login
+  (`salon_accounts`) and a booth as well. BlendIQ comes first, so someone on it has the name
+  and email they use there.
 
 The page emails invitations and role offers with the same SMTP variables and
 `CONTACT_FROM_EMAIL` as salon invitations. Anyone with a BlendIQ login can create an
@@ -294,9 +297,9 @@ until its pictures are live.
 ### Business section
 
 The pages under `/account/dashboard` are open only to the Quantum Beauty Group
-organization: **Locations** to its owners, and **Salon onboarding** to owners and
-admins. Everyone else gets a 404, and signed-out visitors are sent to sign in first.
-`/account/dashboard` itself leads to the organization's overview. Setup:
+organization's owners: **Locations**. Everyone else gets a 404, and signed-out visitors are
+sent to sign in first. `/account/dashboard` itself leads to the organization's overview, and
+the old addresses for salon onboarding and for a renter lead to **Team**. Setup:
 
 1. The shared Blend IQ project already has migration
    `supabase/migrations/20261214045111_organization_access.sql`. On a matching
@@ -331,26 +334,38 @@ through application checks and database policies.
 
 In **Business → Locations** (`/account/dashboard/locations`), choose **Set up QBG Salon**
 to create the Evansville location, or **Add a location**. A salon's page links to each renter's
-contracts and rent payments. Rent is in USD, and uploaded PDFs can be up to
-5 MB. Rent totals use Central Time. What is outstanding also shows on the overview.
+own page under **Team**, which has their contracts and rent payments. Rent is in USD, and
+uploaded PDFs can be up to 5 MB. Rent totals use Central Time. What is outstanding also shows on the overview.
 
-### Salon onboarding
+### Adding someone to Quantum Beauty Group
 
-Apply `supabase/migrations/20261221002913_salon_portal.sql` after the locations
-migration when rolling out this version. It moves new renter creation to the
-salon onboarding page (`/account/dashboard/salon`). QBG owners and admins open it
-from **Business → Salon onboarding** in the account menu to invite stylists and booth
-renters. Owners can also open a salon and choose **Onboard a booth renter**. Set up a
-salon location before inviting renters. Use the email on an existing rental record
-at that location to retain its ledger and agreements.
+`supabase/migrations/20261221002913_salon_portal.sql` has the salon portal's logins. Owners
+and managers add people under **Business → Team → Add someone**, and an owner can start from a
+salon's **Add a booth renter**. Set up a salon location before adding renters. Use the email on
+an existing rental record at that location to retain its ledger and agreements.
+
+- **Commission** is a BlendIQ invitation, the same as at any salon.
+- **Booth renter** also makes their salon portal login. They can use BlendIQ as well or only
+  rent. Someone who only rents never needs BlendIQ, and can be invited to it later from their
+  page. One email sets up their login, and then opens the BlendIQ invitation if there is one.
+- **Set a password** makes a login that works right away. Joining BlendIQ is still theirs to
+  accept.
+- Someone who joined BlendIQ as a booth renter in the app gets their booth from their page.
+
+Managers see who rents a booth. Contracts and rent are only for the owner.
+
+**Remove from the team** takes someone off BlendIQ and turns their portal login off. Their
+contracts and rent stay on their page, under **Past renters**, where they can be brought back.
+It's refused while a signed contract is running, and so is moving them to commission. The
+database refuses both in the app too (BlendIQ's `20261230120000_contract_rent.sql`).
 
 Configure `NEXT_PUBLIC_SITE_URL` with the site's HTTPS origin and set the
 SMTP variables and `CONTACT_FROM_EMAIL` for invitations. Setup links expire
 after 24 hours. Resending replaces the old link. Existing QBG users accept
-with their current password. Admin-set passwords are for new logins.
-Archiving blocks salon access, including for signed-in users, and preserves
-their shared QBG login and rental history. Restore a pending account and
-choose **Resend link** to restart setup.
+with their current password. Passwords set for someone are for new logins.
+Turning a portal login off blocks it right away, also for someone who's signed in,
+and leaves the login they share with BlendIQ alone. Bring back someone who hadn't
+finished, and choose **Resend link** to restart setup.
 
 ### Booth rent
 
@@ -367,7 +382,7 @@ It adds the cash records that the dashboard reads.
 delete their BlendIQ login once their rental has ended and is paid. The salon
 keeps the signed contract, with the name and time it was signed, and the invoices.
 
-1. An owner adds a contract on the renter's page. Keep it a **Draft** while
+1. An owner adds a contract on the renter's page under **Team**. Keep it a **Draft** while
    attaching the PDF, then mark it **Sent**. Its amount and schedule (weekly,
    biweekly or monthly) set the rent. No email goes out, so let the renter know.
 2. The renter opens **Salon portal** in the account menu (`/account/salon`), reviews the
@@ -382,13 +397,14 @@ keeps the signed contract, with the name and time it was signed, and the invoice
    immediately without a refund. To change the rent, end the contract and
    sign a new one. The renter then sets up payments again.
 
-Archiving portal access does not end the contract or its payments.
+**Finances** shows the same rent, on this site and in BlendIQ. Apply BlendIQ's
+`20261230120000_contract_rent.sql` before deploying this version, as Finances reads it from
+there. A salon with a location here can't also keep rent by hand. Other salons still do.
 
 #### Cash rent
 
 An owner opens the renter's page and chooses **Collect rent in cash** once the
-signed contract has started. The renter does not need to use the portal, but must
-be on the salon roster. For a new renter the first rent is due that day. A renter
+signed contract has started. The renter does not need to use the portal. For a new renter the first rent is due that day. A renter
 already paying by card keeps their billing dates, and the card is no longer charged.
 
 Stripe still creates every invoice on the contract's schedule, but charges and

@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import {
   LOCATIONS_PATH,
   locationPath,
-  renterPath,
   requireBoothRenter,
   requireBusinessLocation,
   requireLocationOwner,
@@ -23,6 +22,8 @@ import {
   type RentalContract,
 } from "@/lib/booth-rentals";
 import type { FormResult } from "@/lib/form-result";
+import { organizationPath } from "@/lib/organizations";
+import { salonService } from "@/lib/salon/access";
 import { recordRentCash, startCashRent, syncRentBilling } from "@/lib/salon/rent";
 
 class ValidationError extends Error {}
@@ -55,16 +56,9 @@ function amount(form: FormData) {
   return value;
 }
 
-function renterFields(form: FormData) {
-  const email = field(form, "email", 254, "the email address");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new ValidationError("Enter a valid email address.");
-  }
-
+function boothFields(form: FormData) {
   return {
-    name: field(form, "name", 120, "the renter’s name", true),
     booth: field(form, "booth", 60, "the booth or station"),
-    email: email || null,
     phone: field(form, "phone", 40, "the phone number"),
     status: choice(form, "status", RENTER_STATUSES, "a renter status"),
     notes: field(form, "notes", 2000, "the notes"),
@@ -93,10 +87,11 @@ function contractFields(form: FormData) {
   };
 }
 
-function refreshDashboards(locationId: string, renterId?: string) {
+/** A renter's own page is under Team, and Finances has their rent as well. */
+function refreshDashboards(organizationId: string, locationId: string) {
   revalidatePath(LOCATIONS_PATH);
   revalidatePath(locationPath(locationId));
-  if (renterId) revalidatePath(renterPath(locationId, renterId));
+  revalidatePath(organizationPath(organizationId), "layout");
 }
 
 function saveError(error: unknown, message: string) {
@@ -127,7 +122,7 @@ export async function addLocation(preset: boolean, _: FormResult, form: FormData
   } catch (error) {
     return saveError(error, "Couldn’t add the location. Try again.");
   }
-  refreshDashboards(locationId);
+  refreshDashboards(organizationId, locationId);
   redirect(locationPath(locationId));
 }
 
@@ -143,23 +138,33 @@ export async function editLocation(locationId: string, _: FormResult, form: Form
   } catch (error) {
     return saveError(error, "Couldn’t save the location. Try again.");
   }
-  refreshDashboards(location.id);
+  refreshDashboards(organizationId, location.id);
   return { success: "Location updated." };
 }
 
 export async function editRenter(locationId: string, renterId: string, _: FormResult, form: FormData): Promise<FormResult> {
   const { supabase, organizationId, location, renter } = await requireBoothRenter(locationId, renterId);
   try {
-    const { data, error } = await supabase.from("booth_renters").update(renterFields(form))
+    const booth = boothFields(form);
+    // People on BlendIQ choose their own name, so the form only has it for someone who isn't.
+    const name = form.has("first_name")
+      ? { first_name: field(form, "first_name", 60, "a first name", true), last_name: field(form, "last_name", 60, "a last name", true) } : null;
+    if (name && (name.first_name + name.last_name).length > 119) throw new ValidationError("Use 120 characters or fewer for the full name.");
+    const { data, error } = await supabase.from("booth_renters")
+      .update({ ...booth, ...(name && { name: `${name.first_name} ${name.last_name}` }) })
       .eq("organization_id", organizationId).eq("location_id", location.id).eq("id", renter.id)
       .select("id").maybeSingle();
     if (error) throw error;
     requireChanged(data);
+    // Managers and the renter see these from their portal login.
+    const { error: loginError } = await salonService().from("salon_accounts").update({ phone: booth.phone || null, ...name })
+      .eq("organization_id", organizationId).eq("renter_id", renter.id);
+    if (loginError) throw loginError;
   } catch (error) {
-    return saveError(error, "Couldn’t save the renter. Try again.");
+    return saveError(error, "Couldn’t save the booth details. Try again.");
   }
-  refreshDashboards(location.id, renter.id);
-  return { success: "Renter updated." };
+  refreshDashboards(organizationId, location.id);
+  return { success: "Booth details updated." };
 }
 
 export async function saveContract(
@@ -184,7 +189,7 @@ export async function saveContract(
   } catch (error) {
     return saveError(error, "Couldn’t save the contract. Try again.");
   }
-  refreshDashboards(location.id, renter.id);
+  refreshDashboards(organizationId, location.id);
   if (contractId && status === "ended") {
     try {
       await syncRentBilling(contractId);
@@ -198,13 +203,13 @@ export async function saveContract(
 }
 
 export async function collectRentInCash(locationId: string, renterId: string): Promise<FormResult> {
-  const { location, renter } = await requireBoothRenter(locationId, renterId);
+  const { organizationId, location, renter } = await requireBoothRenter(locationId, renterId);
   try {
     await startCashRent(renter.id);
   } catch (error) {
-    return saveError(error, "Couldn’t finish setting up cash rent. Check that the renter is on the salon roster and their signed contract has started, then try again.");
+    return saveError(error, "Couldn’t finish setting up cash rent. Check that their signed contract has started, then try again.");
   }
-  refreshDashboards(location.id, renter.id);
+  refreshDashboards(organizationId, location.id);
   return { success: "Rent is now collected in cash." };
 }
 
@@ -226,7 +231,7 @@ export async function recordCashPayment(
   } catch (error) {
     return saveError(error, "Couldn’t record the payment. Reload the page to check the invoice before trying again.");
   }
-  refreshDashboards(location.id, renter.id);
+  refreshDashboards(organizationId, location.id);
   return result === "recorded"
     ? { success: "Cash payment recorded." }
     : { error: "This invoice has changed. Check its status and amount before recording a payment." };

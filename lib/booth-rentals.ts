@@ -107,6 +107,11 @@ export function invoiceStatus({ status, due_on }: RentInvoice, today: string) {
   return due_on < today ? "Overdue" : "Unpaid";
 }
 
+/** Whether a contract is signed and hasn't ended, also one that starts later. */
+export function isRunning({ status, ends_on }: Pick<RentalContract, "status" | "ends_on">, today: string) {
+  return status === "signed" && (!ends_on || ends_on >= today);
+}
+
 export function parseRentAmount(value: string) {
   if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)) return null;
   const [dollars, fraction = ""] = value.split(".");

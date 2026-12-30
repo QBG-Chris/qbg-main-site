@@ -3,14 +3,14 @@ import type { User } from "@supabase/supabase-js";
 import { getBusinessDashboardMembership } from "@/lib/business-dashboard";
 import { LOCATIONS_PATH } from "@/lib/business-locations";
 import { getMyTeam, type MyPlace } from "@/lib/organizations";
-import { managesSalon, mySalonAccount, PORTAL_PATH, ROSTER_PATH } from "@/lib/salon/access";
+import { mySalonAccount, PORTAL_PATH } from "@/lib/salon/access";
 import { canOpen, SALON_SECTIONS, sectionPath, type SalonSection } from "@/lib/salon-sections";
 
 export type AccountMenuLink = {
   href: string;
   /** The same words as the page's own heading. */
   label: string;
-  icon: "account" | "plan" | "locations" | "onboarding" | "portal" | "rent" | SalonSection;
+  icon: "account" | "plan" | "locations" | "portal" | "rent" | SalonSection;
   /** How many things there are waiting for an answer. */
   waiting?: number;
   /** Sets this link and the ones after it apart from those before. */
@@ -68,10 +68,9 @@ export async function getAccountMenu(user: User): Promise<AccountMenuGroup[]> {
   if (business) {
     const place = places.find(({ organization_id: id }) => id === business.organizationId);
     const links = place ? sectionLinks(place) : [];
-    // Onboarding goes right after the team and locations right before it, or first if the sections couldn't load.
-    const afterTeam = links.findIndex(({ icon }) => icon === "team") + 1;
-    if (managesSalon(business.role)) links.splice(afterTeam, 0, { href: ROSTER_PATH, label: "Salon onboarding", icon: "onboarding" });
-    if (business.role === "owner") links.splice(Math.max(afterTeam - 1, 0), 0, { href: LOCATIONS_PATH, label: "Locations", icon: "locations" });
+    // Locations go right before the team, or first if the sections couldn't load.
+    const beforeTeam = Math.max(links.findIndex(({ icon }) => icon === "team"), 0);
+    if (business.role === "owner") links.splice(beforeTeam, 0, { href: LOCATIONS_PATH, label: "Locations", icon: "locations" });
     if (links.length) groups.push({ id: business.organizationId, label: "Business", links, isWorkspace: true });
   }
 

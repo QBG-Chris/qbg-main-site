@@ -12,7 +12,7 @@ import {
 /** How many people the salon pays for now, for the cost of a change. `people` is missing when it couldn't be loaded. */
 export type SalonCost = { people?: number; every: BillingPeriod; isPaying: boolean };
 
-function Choices<T extends string>({ name, legend, options, value, label, detail, onChange, locked = false }: {
+export function Choices<T extends string>({ name, legend, options, value, label, detail, onChange, locked = false }: {
   name: string;
   legend: string;
   options: readonly T[];
@@ -53,7 +53,7 @@ function Choices<T extends string>({ name, legend, options, value, label, detail
  * The three things the salon chooses for someone, and what they do to its bill before anything is sent.
  * Everyone on a team has Pro, so that isn't one of them.
  */
-export function TermsFields({ roles, initial, cost, current, adding = 1 }: {
+export function TermsFields({ roles, initial, cost, current, adding = 1, rents = false, onEmployment, children, onlyRents = false }: {
   roles: readonly TermRole[];
   initial: TeamTerms;
   cost: SalonCost;
@@ -61,6 +61,13 @@ export function TermsFields({ roles, initial, cost, current, adding = 1 }: {
   current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; hasSeat: boolean };
   /** How many people are being invited on these terms. */
   adding?: number;
+  /** Whether a contract keeps them a booth renter. */
+  rents?: boolean;
+  onEmployment?: (type: TeamTerms["employment_type"]) => void;
+  /** More to choose about how they work, right after that. */
+  children?: ReactNode;
+  /** Whether they're not joining BlendIQ, so there's no role to have or Pro to pay for. */
+  onlyRents?: boolean;
 }) {
   const [terms, setTerms] = useState(() => withRules(initial));
   const choose = (change: Partial<TeamTerms>) => setTerms((now) => withRules({ ...now, ...change }));
@@ -79,9 +86,15 @@ export function TermsFields({ roles, initial, cost, current, adding = 1 }: {
     <div className="space-y-5">
       <Choices
         name="employment_type" legend="Employment type" options={EMPLOYMENT_TYPES} value={terms.employment_type}
-        label={(type) => EMPLOYMENT[type].label} detail={EMPLOYMENT[terms.employment_type].summary}
-        onChange={(employment_type) => choose({ employment_type })}
+        label={(type) => EMPLOYMENT[type].label} locked={rents}
+        detail={rents ? "Their rental contract is still running. End it to move them to commission." : EMPLOYMENT[terms.employment_type].summary}
+        onChange={(employment_type) => {
+          choose({ employment_type });
+          onEmployment?.(employment_type);
+        }}
       />
+      {children}
+      {!onlyRents && <>
       <Choices
         name="role" legend="Role" options={roles} value={terms.role} label={roleLabel}
         detail={TERM_ROLE_SUMMARIES[terms.role]} onChange={(role) => choose({ role })}
@@ -133,6 +146,7 @@ export function TermsFields({ roles, initial, cost, current, adding = 1 }: {
             : "They’d pay for their own Pro, so they’ll be asked to accept it first."}
         </p>
       )}
+      </>}
     </div>
   );
 }

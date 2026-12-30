@@ -1,35 +1,34 @@
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
 import { Editor } from "@/components/business-dashboard/record-fields";
 import { Badge } from "@/components/ui/badge";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
-import { InviteFields } from "@/components/team-workspace/invite-fields";
+import { InviteFields, type RentingSalon } from "@/components/team-workspace/invite-fields";
 import { NeedsPro } from "@/components/team-workspace/needs-pro";
-import { TermsFields } from "@/components/team-workspace/terms-fields";
-import { Panel, Panels } from "@/components/team-workspace/workspace-ui";
-import { assignableRoles, canChangePerson, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
+import { formatRent } from "@/lib/booth-rentals";
+import { assignableRoles, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
-  isPaying, offerTo, organizationPath, type MyPlace, type OrganizationInvitation, type OrganizationMember, type OrganizationPeople, type TeamPlan,
+  isPaying, organizationPath, type MyPlace, type OrganizationInvitation, type TeamPlan,
 } from "@/lib/organizations";
-import { countPeople, describeUnpaid, formatCents, teamCents } from "@/lib/plan";
-import { ROSTER_PATH } from "@/lib/salon/access";
-import {
-  hasSeat, leavingNote, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
-} from "@/lib/team-terms";
+import { countPeople, describeUnpaid, formatCents } from "@/lib/plan";
+import type { SalonLocation } from "@/lib/salon/access";
+import type { TeamDirectory } from "@/lib/team-directory";
+import { hasLeft, personLabel, personPath, setupStatus, type TeamPerson } from "@/lib/team-people";
+import { membershipLabel, placeLabel, TERM_ROLES, termsOf } from "@/lib/team-terms";
 import { cn } from "@/lib/utils";
-import { changeTerms, handOver, invitePeople, removeMember, withdrawHandover, withdrawInvitation } from "../actions";
+import { invitePeople, withdrawInvitation } from "../actions";
+import { addPerson } from "../person-actions";
 
 /** What every row needs to know about the page it's on. */
 type Organization = {
   organizationId: string;
   viewer: { userId: string; role: string };
-  /** Whether this is the Quantum Beauty Group organization, whose roles also open parts of this site. */
-  qbg: boolean;
   /** Who pays for BlendIQ, or null when that couldn't be loaded. */
   plan: TeamPlan | null;
-  /** For the owner: who they've offered the salon to. */
-  handover?: OrganizationPeople["handover"];
+  /** Where booths are rented, or null for a salon without rentals on this site. */
+  locations: SalonLocation[] | null;
 };
 
 const page = "mt-7 max-w-3xl space-y-6";
@@ -41,100 +40,55 @@ const hasExpired = ({ expires_at }: OrganizationInvitation) => new Date(expires_
 const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(([first]) => first).join("");
 
 /** The roles that someone may give out. A stylist who rents a booth is one by employment, not by role. */
-const termRoles = (mine: string) => TERM_ROLES.filter((role) => assignableRoles(mine).includes(role));
-const costOf = (plan: TeamPlan | null) => ({ people: plan?.seats, every: plan?.every ?? "month", isPaying: isPaying(plan) } as const);
+export const termRoles = (mine: string) => TERM_ROLES.filter((role) => assignableRoles(mine).includes(role));
+export const costOf = (plan: TeamPlan | null) => ({ people: plan?.seats, every: plan?.every ?? "month", isPaying: isPaying(plan) } as const);
 
-/** Someone from before there were terms starts from what they are now. */
-const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => termsOf({ role, ...stored }) ?? {
-  ...STANDARD_TERMS,
-  role: TERM_ROLES.find((choice) => choice === role) ?? "stylist",
-  employment_type: role === "booth_renter" ? "booth_renter" : "commission",
-};
-
-function MemberRow({ member, offer, organizationId, viewer, qbg, plan, handover }: Organization & {
-  member: OrganizationMember;
-  /** A role they were offered and haven't accepted yet. */
-  offer?: OrganizationInvitation;
-}) {
-  const { member_id: id, name, email, role } = member;
-  const isViewer = member.user_id === viewer.userId;
-  const membership = membershipLabel(member, isViewer);
-  const seat = hasSeat(member, isPaying(plan));
+export function Avatar({ name }: { name: string }) {
   return (
-    <li className={rowClass}>
-      <div className={rowHeader}>
-        <div className="flex min-w-0 items-start gap-3">
-          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-sm font-bold uppercase text-secondary-foreground">
-            {initials(name)}
+    <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-sm font-bold uppercase text-secondary-foreground">
+      {initials(name)}
+    </span>
+  );
+}
+
+const personRow = "-mx-2 flex items-start gap-3 rounded-lg px-2 py-4";
+
+/** One person, whatever they have here. Their page has the rest. */
+function PersonRow({ person, organizationId, viewer, locations, handover }: Organization & Pick<TeamDirectory, "handover"> & { person: TeamPerson }) {
+  const { user_id: id, name, email, member, offer, account, booth } = person;
+  const isViewer = id === viewer.userId;
+  const membership = member && membershipLabel(member, isViewer);
+  const place = booth && [locations?.find((location) => location.id === booth.location_id)?.name, booth.booth].filter(Boolean).join(" · ");
+  const waiting = [
+    offer && (hasExpired(offer)
+      ? `They didn’t accept in time: ${placeLabel(offer)}.`
+      : member ? `Waiting for them to accept: ${placeLabel(offer)}.` : "Hasn’t answered the BlendIQ invitation yet."),
+    account && setupStatus(account),
+    handover?.user_id === id && "You’ve offered them the salon.",
+  ].filter(Boolean);
+  return (
+    <li>
+      <Link href={personPath(organizationId, id)} className={cn(personRow, "transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring")}>
+        <Avatar name={name} />
+        <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <span className="min-w-0 space-y-1 text-sm text-muted-foreground wrap-anywhere">
+            <span className="block text-base font-semibold text-foreground">{name}{isViewer && <span className="font-normal text-muted-foreground"> (you)</span>}</span>
+            {email && <span className="block">{email}</span>}
+            {membership && <span className="block">{membership}{member.has_membership === false && " (not started)"}</span>}
+            {place && <span className="block">{place}</span>}
+            {waiting.map((note) => <span key={String(note)} className="block font-medium text-foreground">{note}</span>)}
           </span>
-          <div className="min-w-0 space-y-1 wrap-anywhere">
-            <h3 className="font-semibold">{name}{isViewer && <span className="font-normal text-muted-foreground"> (you)</span>}</h3>
-            {email && <p className="text-sm text-muted-foreground">{email}</p>}
-            {membership && <p className="text-sm text-muted-foreground">{membership}{member.has_membership === false && " (not started)"}</p>}
-          </div>
-        </div>
-        <Badge variant={role === "owner" ? "default" : "secondary"}>{placeLabel(member)}</Badge>
-      </div>
-
-      {offer && (
-        <div className="space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
-          <p>
-            {hasExpired(offer)
-              ? `They didn’t accept in time: ${placeLabel(offer)}. Choose it again to renew the offer.`
-              : `Waiting for them to accept: ${[placeLabel(offer), membershipLabel(offer)].filter(Boolean).join(", ")}. Until then, nothing changes for them.`}
-          </p>
-          {assignableRoles(viewer.role).includes(offer.role) && (
-            <ActionForm action={withdrawInvitation.bind(null, organizationId, offer.invitation_id)} submitLabel="Withdraw offer" variant="outline" />
-          )}
-        </div>
-      )}
-
-      {handover?.user_id === member.user_id && (
-        <div className="space-y-3 rounded-lg bg-muted/60 p-3 text-sm">
-          <p>
-            You’ve offered them the salon. It’s theirs once they accept, which they can do until {lastDay.format(new Date(handover.expires_at))}.
-            Until then, nothing changes.
-          </p>
-          <ActionForm action={withdrawHandover.bind(null, organizationId)} submitLabel="Keep the salon" variant="outline" />
-        </div>
-      )}
-
-      {!isViewer && canChangePerson(viewer.role, role) && (
-        <Panels>
-          <Panel group={id} label={<>Role and plan<span className="sr-only"> for {name}</span></>}>
-            <ActionForm action={changeTerms.bind(null, organizationId, id)} submitLabel="Save">
-              <TermsFields
-                roles={termRoles(viewer.role)} initial={startingTerms(member)} cost={costOf(plan)}
-                current={{
-                  sharesBook: member.shares_book ?? false, keepsClients: member.keeps_clients ?? false,
-                  billing: member.billing ?? null, hasSeat: seat,
-                }}
-              />
-            </ActionForm>
-          </Panel>
-          {viewer.role === "owner" && role === "admin" && handover?.user_id !== member.user_id && (
-            <Panel group={id} label={<>Hand over<span className="sr-only"> to {name}</span></>}>
-              <p className="text-sm text-muted-foreground">
-                Once {name} accepts, they’re the owner and you’re a manager. Only they can hand it back.
-                {(plan?.salon_pays || plan?.needs_payment) && " They add a card of their own for the salon first, and yours comes off."}
-                {handover && " This replaces the offer you’ve made to someone else."}
-                {member.has_membership === false && " They need to have Pro first."}
-                {qbg && " You’ll lose access to locations, contracts and booth rent on this site."}
-              </p>
-              <ActionForm action={handOver.bind(null, organizationId, id)} submitLabel="Offer them the salon" savedLabel="Offered" variant="destructive" />
-            </Panel>
-          )}
-          <Panel group={id} label={<>Remove<span className="sr-only"> {name}</span></>}>
-            <p className="text-sm text-muted-foreground">
-              {name} loses access to this organization right away. {leavingNote(member)}
-              {qbg && " Their salon portal login and booth rent there don’t change."}
-              {seat && ` The Pro the salon pays for ends${plan?.seats ? `: ${formatCents(teamCents(plan.seats - 1, plan.every ?? "month"))} a ${plan.every ?? "month"} instead of ${formatCents(teamCents(plan.seats, plan.every ?? "month"))}` : ""}.`}
-              {member.billing === "individual" && " They keep the plan they pay for themselves."}
-            </p>
-            <ActionForm action={removeMember.bind(null, organizationId, id)} submitLabel="Remove member" variant="destructive" />
-          </Panel>
-        </Panels>
-      )}
+          <span className="flex flex-wrap items-center gap-2">
+            {booth && booth.outstanding_cents > 0 && (
+              <Badge variant="outline" className={booth.overdue_cents ? "border-destructive/35 bg-destructive/10 text-destructive" : undefined}>
+                {booth.overdue_cents ? `${formatRent(booth.overdue_cents)} overdue` : `${formatRent(booth.outstanding_cents)} due`}
+              </Badge>
+            )}
+            <Badge variant={member?.role === "owner" ? "default" : member ? "secondary" : "outline"}>{personLabel(person)}</Badge>
+          </span>
+        </span>
+        <ArrowUpRight className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+      </Link>
     </li>
   );
 }
@@ -171,12 +125,12 @@ function InvitationRow({ invitation, organizationId, viewer }: Organization & { 
 }
 
 /** For looking up, so it stays folded away. */
-function Roles({ members, qbg }: { members: OrganizationMember[]; qbg: boolean }) {
+function Roles({ people, qbg }: { people: TeamPerson[]; qbg: boolean }) {
   return (
     <Editor label="What each role can do">
       <dl className="divide-y divide-border text-sm">
         {ORGANIZATION_ROLES.map((role) => {
-          const count = members.filter((member) => member.role === role).length;
+          const count = people.filter(({ member }) => member?.role === role).length;
           if (role === "member" && !count) return null;
           return (
             <div key={role} className="space-y-1 py-3.5 first:pt-0 last:pb-0">
@@ -225,49 +179,55 @@ function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: st
   );
 }
 
-/** Who is in the organization, the role each of them has, and the invitations still waiting. */
-export function OrganizationMembers({ members, invitations, place, ...organization }: Organization & OrganizationPeople & { place: MyPlace }) {
-  const { organizationId, viewer, qbg, plan } = organization;
-  const waiting = invitations.filter((invitation) => !members.some((member) => offerTo(member, [invitation])));
+/** Everyone at the salon, and the invitations still waiting. `start` is what the address asked to add. */
+export function OrganizationMembers({ people, invitations, handover, place, start, ...organization }: Organization & TeamDirectory & {
+  place: MyPlace; start?: Pick<RentingSalon, "locationId" | "startsRenting">;
+}) {
+  const { organizationId, viewer, plan, locations } = organization;
+  const here = people.filter((person) => !hasLeft(person));
+  const past = people.filter(hasLeft);
+  const needsPro = place.is_covered === false;
+  const renting = locations ? { locations, ...start, onlyRents: needsPro } : undefined;
+  const row = (person: TeamPerson) => <PersonRow key={person.user_id} person={person} handover={handover} {...organization} />;
 
   return (
     <div className={page}>
-      {place.is_covered === false ? <NeedsPro place={place} what="Inviting people" /> : (
-        <Editor label="Invite people">
-          <ActionForm action={invitePeople.bind(null, organizationId)} submitLabel="Send invitation" resetOnSuccess>
-            <InviteFields roles={termRoles(viewer.role)} cost={costOf(plan)} />
-            <p className="text-sm text-muted-foreground">
-              We’ll email each of them a link to sign in with that address and accept. They can also accept in the BlendIQ app. An invitation is open for 14 days.
-            </p>
+      {needsPro && <NeedsPro place={place} what="Inviting people" />}
+      {(!needsPro || renting) && (
+        <Editor label={!renting ? "Invite people" : needsPro ? "Add a booth renter" : "Add someone"} open={start?.startsRenting}>
+          <ActionForm action={(renting ? addPerson : invitePeople).bind(null, organizationId)} submitLabel={renting ? "Add to the team" : "Send invitation"} resetOnSuccess>
+            <InviteFields roles={termRoles(viewer.role)} cost={costOf(plan)} salon={renting} />
+            {!renting && (
+              <p className="text-sm text-muted-foreground">
+                We’ll email each of them a link to sign in with that address and accept. They can also accept in the BlendIQ app. An invitation is open for 14 days.
+              </p>
+            )}
           </ActionForm>
         </Editor>
       )}
       {plan && <PlanNote plan={plan} organizationId={organizationId} />}
-      {waiting.length > 0 && (
+      {invitations.length > 0 && (
         <DashboardSection id="invitations" title="Invitations" description="People who haven’t joined yet.">
           <ul className="divide-y divide-border">
-            {waiting.map((invitation) => (
+            {invitations.map((invitation) => (
               <InvitationRow key={invitation.invitation_id} invitation={invitation} {...organization} />
             ))}
           </ul>
         </DashboardSection>
       )}
-      <DashboardSection id="members" title="Members">
-        {/* A removed person's row takes its own message with it, so the new total is announced instead. */}
-        <LoadingStatus>{`Members: ${members.length}. Invitations waiting: ${waiting.length}.`}</LoadingStatus>
-        <ul className="divide-y divide-border">
-          {members.map((member) => (
-            <MemberRow key={member.member_id} member={member} offer={offerTo(member, invitations)} {...organization} />
-          ))}
-        </ul>
+      <DashboardSection
+        id="members" title="Members"
+        description={viewer.role === "owner" && renting ? "Open someone for their role, contract, booth and rent." : "Open someone to see and change their place on the team."}
+      >
+        <LoadingStatus>{`Members: ${here.length}. Invitations waiting: ${invitations.length}.`}</LoadingStatus>
+        <ul className="-my-4 divide-y divide-border">{here.map(row)}</ul>
       </DashboardSection>
-      <Roles members={members} qbg={qbg} />
-      {qbg && (
-        <p className="text-sm text-muted-foreground">
-          Salon portal logins are a separate list, and changes here don’t affect them. Manage those in{" "}
-          <Link href={ROSTER_PATH} className="font-medium text-primary hover:underline">Salon onboarding</Link>.
-        </p>
+      {past.length > 0 && (
+        <Editor label={`Past renters (${past.length})`}>
+          <ul className="-my-4 divide-y divide-border">{past.map(row)}</ul>
+        </Editor>
       )}
+      <Roles people={people} qbg={Boolean(renting)} />
     </div>
   );
 }
@@ -279,19 +239,16 @@ export function OrganizationMembersSkeleton() {
       <LoadingStatus>Loading the members…</LoadingStatus>
       <Skeleton className="block h-12.5 w-full rounded-xl" />
       <DashboardSection id="members" title="Members">
-        <ul className="divide-y divide-border">
+        <ul className="-my-4 divide-y divide-border">
           {[1, 2, 3].map((placeholder) => (
-            <li key={placeholder} className={rowClass}>
-              <div className={rowHeader}>
-                <div className="flex min-w-0 items-start gap-3">
-                  <Skeleton className="size-10 shrink-0 rounded-full" />
-                  <div className="space-y-1">
-                    <p><Skeleton className="w-32" /></p>
-                    <p className="text-sm"><Skeleton className="w-48" /></p>
-                  </div>
-                </div>
-                <Skeleton className="h-6.5 w-16 rounded-full" />
+            <li key={placeholder} className={personRow}>
+              <Skeleton className="size-10 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p><Skeleton className="w-32" /></p>
+                <p className="text-sm"><Skeleton className="w-48" /></p>
               </div>
+              <Skeleton className="h-6.5 w-16 rounded-full" />
+              <ArrowUpRight className="mt-1 size-4 shrink-0 text-primary/40" aria-hidden />
             </li>
           ))}
         </ul>

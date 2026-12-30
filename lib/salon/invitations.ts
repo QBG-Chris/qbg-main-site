@@ -14,8 +14,8 @@ async function sendInvitation(email: string, token: string, existing: boolean) {
   const url = new URL(`${PORTAL_PATH}/setup`, SITE_URL);
   url.hash = existing ? `existing=${token}` : `setup=${token}`;
   const instruction = existing
-    ? "Sign in with your existing QBG password to accept your salon invitation."
-    : "Choose a password to finish setting up your salon account.";
+    ? "Sign in with your existing QBG password to accept your salon invitation. Your contract and booth rent are inside, and so is your BlendIQ invitation if the salon sent one."
+    : "Choose a password to finish setting up your account. Your contract and booth rent are inside, and so is your BlendIQ invitation if the salon sent one.";
   const expiry = "You can use this link once within 24 hours. If it expires, ask your salon admin for a new one.";
   await sendEmail({
     to: email,
@@ -42,7 +42,7 @@ export async function invitePending(organizationId: string, id: string) {
     .or(`claim_until.is.null,claim_until.lt.${new Date(now).toISOString()}`)
     .select("email,user_id").maybeSingle();
 
-  if (error || !data) return { error: "Couldn’t issue a link. Refresh the roster and try again." };
+  if (error || !data) return { error: "Couldn’t issue a link. Refresh the page and try again." };
   let sent = false;
   try {
     // If Auth saved a password just before a request was interrupted, a
@@ -52,12 +52,12 @@ export async function invitePending(organizationId: string, id: string) {
     await sendInvitation(data.email, token, Boolean(identity.user?.email_confirmed_at));
     sent = true;
   } catch {
-    // Keep the account pending and let the manager retry from the roster.
+    // Keep the account pending and let the manager retry from their page.
   }
   const { error: deliveryError } = await service.from("salon_accounts")
     .update({ delivery: sent ? "sent" : "failed" })
     .eq("organization_id", organizationId).eq("id", id).eq("setup_hash", hash);
-  if (!sent) return { error: "Email delivery failed. The account is saved. Choose Resend link in the roster." };
+  if (!sent) return { error: "Email delivery failed. The account is saved. Choose Resend link on their page." };
   if (deliveryError) return { warning: "Email sent, but its delivery status could not be saved.", saved: true };
   return { success: `Setup link sent to ${data.email}.` };
 }

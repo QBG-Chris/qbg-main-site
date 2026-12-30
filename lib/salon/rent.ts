@@ -194,7 +194,7 @@ export async function startCashRent(renterId: string) {
   // Unlike card payments, cash does not need the renter to have opened the portal.
   const { data: account, error } = await service.from("salon_accounts")
     .select(ACCOUNT_FIELDS).eq("renter_id", renterId).single<RentAccount>();
-  if (error || !account) throw new Error("This renter is not on the salon roster.", { cause: error });
+  if (error || !account) throw new Error("This renter has no salon portal login.", { cause: error });
   const { contract, started } = await currentContract(service, renterId);
   if (!contract || !started) throw new Error("A current signed contract is required.");
   const customer = await customerForRent({ stripe, account, service });

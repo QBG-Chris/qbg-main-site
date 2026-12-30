@@ -154,6 +154,7 @@ const price = {
 };
 const plans = importTS("lib/plan.ts");
 const utils = importTS("lib/utils.ts");
+const organizationPath = (id) => "/account/organizations/" + id;
 const teamRoles = importTS("lib/organization-roles.ts", { "@/lib/utils": utils });
 const teamTerms = importTS("lib/team-terms.ts", { "@/lib/organization-roles": teamRoles, "@/lib/plan": plans, "@/lib/utils": utils });
 const salonSections = importTS("lib/salon-sections.ts");
@@ -1314,71 +1315,216 @@ test("webhook maps completed sessions to the unique user row and scopes later ev
   assert.equal(upsert.mock.calls[2].arguments[0].tier, "pro");
 });
 
-test("salon invitations omit the password and immediate sign-in validates the admin's password", async () => {
+const shopId = "00000000-0000-4000-8000-000000000001";
+const teamPeople = () => importTS("lib/team-people.ts", {
+  "@/lib/organizations": { organizationPath, offerTo: ({ email }, invitations) => invitations.find((one) => one.email === email?.toLowerCase()) },
+  "@/lib/team-terms": teamTerms, "@/lib/utils": utils,
+});
+
+// Run the actions that add and remove people at Quantum Beauty Group, recording what each of them asks for.
+function personActions({ people = [], members = [], running = false, refuse = {}, roster = null } = {}) {
   const { createClient } = load("@supabase/supabase-js");
   const service = createClient("https://db.example", "mock");
-  const location = "00000000-0000-4000-8000-000000000001";
-  const logins = [];
-  const saved = [];
+  const [logins, rentals, asked, emailed] = [[], [], [], []];
   mock.method(globalThis, "fetch", async (url, request) => {
     const path = new URL(url).pathname;
-    if (path === "/rest/v1/business_locations") return Response.json([{ id: location }]);
-    if (path === "/rest/v1/salon_accounts") {
-      if (request.method === "GET") return Response.json([]);
-      saved.push(JSON.parse(request.body));
-      return Response.json({ id: "salon-id" });
+    const body = request.body && JSON.parse(request.body);
+    if (path === "/rest/v1/business_locations") return Response.json([{ id: shopId }]);
+    if (path === "/rest/v1/salon_accounts" && request.method === "GET") return Response.json(roster ? [roster] : []);
+    if (path === "/rest/v1/salon_accounts" && request.method === "POST") {
+      if (refuse.rental) return Response.json(refuse.rental, { status: 400 });
+      rentals.push(body);
+      return Response.json({ id: "portal-1" });
+    }
+    if (request.method === "PATCH") {
+      asked.push([path.split("/").at(-1), body, new URL(url).searchParams.get("id")]);
+      return Response.json({ renter_id: "booth-1" });
     }
     assert.equal(path, "/auth/v1/admin/users");
-    const login = JSON.parse(request.body);
-    logins.push(login);
-    if ("password" in login && (!/[A-Z]/.test(login.password) || !/[^A-Za-z0-9]/.test(login.password))) {
-      return Response.json({ error_code: "weak_password", message: "Password requirements not met" }, { status: 422 });
-    }
+    logins.push(body);
+    if (refuse.login) return Response.json({ error_code: refuse.login, message: "No" }, { status: 422 });
     return Response.json(account.user);
   });
-  const invitePending = mock.fn(async () => ({ error: "Email delivery failed. Choose Resend link." }));
-  const { createSalonAccount } = importTS("app/account/dashboard/salon/actions.ts", {
+  const invitePending = mock.fn(async () => refuse.email ? { error: "Email delivery failed. Choose Resend link on their page." } : { success: "Setup link sent." });
+  const context = { user: account.user, membership: { role: "owner", organizationName: "QBG" }, organizationId: "qbg" };
+  const access = { salonService: () => service, requireSalonManager: async () => context };
+  const password = importTS("lib/salon/password.ts");
+  const actions = importTS("app/account/organizations/person-actions.ts", {
     "next/cache": { revalidatePath() {} },
-    "@/lib/booth-rentals": importTS("lib/booth-rentals.ts"),
-    "@/lib/business-dashboard": {},
-    "@/lib/business-locations": { locationPath: () => "/salon" },
-    "@/lib/salon/access": {
-      requireSalonManager: async () => ({ organizationId: "qbg", supabase: service }),
-      salonService: () => service,
+    "next/navigation": { notFound() { throw new Error("Not found"); } },
+    "@/lib/booth-rentals": booth, "@/lib/business-locations": { LOCATIONS_PATH: "/locations" }, "@/lib/invite-emails": importTS("lib/invite-emails.ts"),
+    "@/lib/organization-invitations": { emailInvitation: async (invitation) => (emailed.push(invitation), "sent") },
+    "@/lib/organizations": {
+      organizationPath, requireOrganizationManager: async () => context, getOrganizationPeople: async () => ({ members, invitations: [] }),
     },
+    "@/lib/salon/access": access,
+    "@/lib/salon/contracts": { hasRunningContract: async () => running },
     "@/lib/salon/invitations": { invitePending },
-    "@/lib/salon/password": importTS("lib/salon/password.ts"),
+    "@/lib/salon/onboarding": importTS("lib/salon/onboarding.ts", {
+      "server-only": {}, "@/lib/booth-rentals": booth, "@/lib/salon/access": access, "@/lib/salon/password": password, "@/lib/utils": utils,
+    }),
+    "@/lib/salon/password": password,
+    "@/lib/team-directory": { getTeamDirectory: async () => ({ people }) },
+    "@/lib/team-functions": {
+      callTeam: async (name, args) => (asked.push([name, args]), refuse.team ? { error: refuse.team } : { data: "invitation-1" }),
+    },
+    "@/lib/team-terms": teamTerms, "@/lib/utils": utils,
+    "./actions": {
+      invitePeople: async (...args) => (asked.push(["invitePeople", args[2].get("emails")]), { success: "Invitation sent." }),
+      removeMember: async (organizationId, id) => (asked.push(["removeMember", id]), refuse.remove ? { error: refuse.remove } : { success: "Gone." }),
+    },
   });
-  const form = new FormData();
-  form.set("first_name", "Sam");
-  form.set("last_name", "Gray");
-  form.set("email", account.user.email);
-  form.set("role", "booth_renter");
-  form.set("location_id", location);
-  form.set("method", "email");
-  const invitation = await createSalonAccount({}, form);
-  assert.equal("password" in logins[0], false);
-  assert.equal(logins[0].email_confirm, false);
-  assert.equal(logins[0].app_metadata.qbg_salon_invite, "qbg");
-  assert.equal(saved[0].activated_at, null);
-  assert.equal(saved[0].location_id, location);
-  assert.deepEqual(invitePending.mock.calls[0].arguments, ["qbg", "salon-id"]);
-  // The account is there, so there's only the email to send again.
-  assert.match(invitation.warning, /Resend link/);
-  assert.deepEqual([invitation.saved, invitation.error], [true, undefined]);
+  return { ...actions, logins, rentals, asked, emailed, invitePending };
+}
+const newRenter = {
+  emails: account.user.email, first_name: "Sam", last_name: "Gray", location_id: shopId, employment_type: "booth_renter", role: "stylist", billing: "individual",
+};
+const strong = { method: "password", password: "Stronger123!", confirm: "Stronger123!" };
 
-  form.set("method", "password");
-  form.set("password", "lowercase123");
-  form.set("confirm", "lowercase123");
-  assert.match((await createSalonAccount({}, form)).error, /uppercase/);
-  assert.equal(saved.length, 1);
-  form.set("password", "Stronger123!");
-  form.set("confirm", "Stronger123!");
-  assert.ok((await createSalonAccount({}, form)).success);
-  assert.equal(logins[2].password, "Stronger123!");
-  assert.equal(logins[2].email_confirm, true);
-  assert.ok(saved[1].activated_at);
-  assert.equal(invitePending.mock.callCount(), 1);
+test("one form adds a renter to BlendIQ and the salon portal, with one email", async () => {
+  const { addPerson, logins, rentals, asked, emailed, invitePending } = personActions();
+  const add = (fields) => addPerson("qbg", {}, formOf({ ...newRenter, method: "email", ...fields }));
+  assert.ok((await add()).success);
+  assert.deepEqual(asked, [["invite_team_member", { p_organization_id: "qbg", p_email: account.user.email, ...asArguments(renting) }]]);
+  // They choose their own password, from the link in their setup email.
+  assert.equal("password" in logins[0], false);
+  assert.deepEqual([logins[0].email_confirm, logins[0].app_metadata.qbg_salon_invite], [false, "qbg"]);
+  assert.deepEqual([rentals[0].activated_at, rentals[0].location_id, rentals[0].role], [null, shopId, "booth_renter"]);
+  assert.deepEqual(invitePending.mock.calls[0].arguments, ["qbg", "portal-1"]);
+  assert.equal(emailed.length, 0);
+
+  // Someone who only rents isn't asked to join BlendIQ.
+  assert.ok((await add({ on_blendiq: "no" })).success);
+  assert.equal(asked.length, 1);
+  assert.equal(rentals.length, 2);
+
+  assert.match((await add({ emails: "a@example.org, b@example.org" })).error, /one at a time/);
+  assert.match((await add({ first_name: "" })).error, /first and last name/);
+  assert.match((await add({ location_id: "elsewhere" })).error, /Choose a salon/);
+  assert.equal(rentals.length, 2);
+  await assert.rejects(addPerson("another-salon", {}, formOf(newRenter)), /Not found/);
+});
+
+test("a password makes a login that works right away, and joining BlendIQ is still theirs to accept", async () => {
+  const { addPerson, logins, rentals, asked, emailed, invitePending } = personActions();
+  const add = (fields) => addPerson("qbg", {}, formOf({ ...newRenter, ...strong, ...fields }));
+  assert.match((await add({ password: "short", confirm: "short" })).error, /at least 8/);
+  assert.match((await add({ confirm: "typo" })).error, /match/);
+  assert.equal(asked.length + logins.length, 0);
+
+  assert.match((await add()).success, /can sign in now.*BlendIQ invitation/);
+  assert.deepEqual([logins[0].password, logins[0].email_confirm], ["Stronger123!", true]);
+  assert.ok(rentals[0].activated_at);
+  assert.equal(emailed[0].invitation_id, "invitation-1");
+  // People on commission can have one too, without a booth.
+  assert.ok((await add(commission)).success);
+  assert.deepEqual([logins.length, rentals.length, emailed.length], [2, 1, 2]);
+  assert.equal(invitePending.mock.callCount(), 0);
+  // Without one, they get the invitation that any salon sends.
+  await addPerson("qbg", {}, formOf({ emails: "a@example.org b@example.org", ...commission }));
+  assert.deepEqual(asked.at(-1), ["invitePeople", "a@example.org b@example.org"]);
+});
+
+test("nobody is left half added", async () => {
+  const add = (options, fields) => {
+    const actions = personActions(options);
+    return actions.addPerson("qbg", {}, formOf({ ...newRenter, ...fields })).then((result) => ({ ...actions, result }));
+  };
+  // BlendIQ said no, so there's no login either.
+  const refused = await add({ refuse: { team: "This person is already on your team." } });
+  assert.deepEqual([refused.result.error, refused.logins.length], ["This person is already on your team.", 0]);
+  // Without a way to sign in, the invitation is taken back.
+  for (const [refuse, fields, message] of [
+    [{ login: "weak_password" }, strong, /uppercase/], [{ login: "email_exists" }, strong, /already has a login/],
+    [{ rental: { code: "23505", message: "duplicate" } }, {}, /already have a salon portal login/],
+  ]) {
+    const failed = await add({ refuse }, fields);
+    assert.match(failed.result.error, message);
+    assert.deepEqual(failed.asked.at(-1), ["withdraw_team_invitation", { p_invitation_id: "invitation-1" }]);
+  }
+  // Someone with a login keeps their password, and the link asks for it.
+  const existing = await add({ refuse: { login: "email_exists" } });
+  assert.ok(existing.result.success);
+  assert.equal(existing.rentals[0].user_id, null);
+  assert.match((await add({ roster: { status: "archived" } })).result.error, /rented a booth here before/);
+  // Someone on BlendIQ gets a booth from their own page, so they're never here twice.
+  const twice = await add({ members: [{ user_id: "sam", email: account.user.email.toUpperCase() }] }, { on_blendiq: "no" });
+  assert.match(twice.result.error, /already on your team/);
+  assert.deepEqual([twice.logins.length, twice.rentals.length], [0, 0]);
+  // They're added, so there's only the email to send again.
+  const undelivered = await add({ refuse: { email: true } });
+  assert.deepEqual([undelivered.result.saved, undelivered.result.error], [true, undefined]);
+  assert.match(undelivered.result.warning, /Resend link/);
+});
+
+test("removing someone takes them off BlendIQ and the portal, unless their contract is running", async () => {
+  const member = { member_id: "member-1" };
+  const portal = { id: "portal-1", status: "active", renter_id: "booth-1" };
+  const both = { user_id: "bea", member, offer: null, account: portal };
+  const remove = async (person, options) => {
+    const actions = personActions({ people: [person], ...options });
+    return { result: await actions.removePerson("qbg", "bea"), asked: actions.asked };
+  };
+  const gone = await remove(both);
+  assert.ok(gone.result.success);
+  assert.deepEqual(gone.asked.map(([name]) => name), ["removeMember", "salon_accounts", "booth_renters"]);
+  assert.ok(gone.asked[1][1].archived_at);
+  assert.deepEqual(gone.asked[2].slice(1), [{ status: "inactive" }, "eq.booth-1"]);
+
+  const running = await remove(both, { running: true });
+  assert.match(running.result.error, /contract is still running/);
+  assert.deepEqual(running.asked, []);
+  // If BlendIQ keeps them, so does the portal.
+  const kept = await remove(both, { refuse: { remove: "Only the owner can do that." } });
+  assert.deepEqual([kept.result.error, kept.asked.length], ["Only the owner can do that.", 1]);
+  // Someone who only rents, with an invitation to BlendIQ they haven't answered.
+  const renter = await remove({ ...both, member: null, offer: { invitation_id: "invitation-1" } });
+  assert.deepEqual(renter.asked.map(([name]) => name), ["withdraw_team_invitation", "salon_accounts", "booth_renters"]);
+  // Other salons have no portal.
+  assert.deepEqual((await remove({ ...both, account: null })).asked, [["removeMember", "member-1"]]);
+});
+
+test("someone who joined BlendIQ as a renter gets a booth without another login", async () => {
+  const bea = { user_id: "bea", email: "Bea@example.org", employment_type: "booth_renter" };
+  const setUp = async (member) => {
+    const actions = personActions({ members: [member] });
+    return { ...actions, result: await actions.setUpRental("qbg", "bea", {}, formOf({ first_name: "Bea", last_name: "Quinn", location_id: shopId })) };
+  };
+  const { result, rentals, logins } = await setUp(bea);
+  assert.ok(result.success);
+  assert.deepEqual([rentals[0].user_id, rentals[0].email, Boolean(rentals[0].activated_at), logins.length], ["bea", "bea@example.org", true, 0]);
+  const other = await setUp({ ...bea, employment_type: "commission" });
+  assert.match(other.result.error, /booth renter/);
+  assert.equal(other.rentals.length, 0);
+});
+
+test("everyone at the salon is listed once, by the name they have on BlendIQ", () => {
+  const { mergePeople, hasLeft, personLabel, personPath, setupStatus } = teamPeople();
+  const portal = (user_id, more) => ({ id: "portal-" + user_id, user_id, first_name: "Old", last_name: user_id, email: user_id + "@example.org", role: "booth_renter", status: "active", renter_id: "booth-" + user_id, ...more });
+  const members = [
+    { member_id: "1", user_id: "ann", name: "Ann", email: "ann@example.org", role: "owner" },
+    { member_id: "2", user_id: "bea", name: "Bea", email: "Bea@example.org", role: "booth_renter", ...renting },
+  ];
+  const invitations = ["bea", "zoe", "new"].map((name) => ({ invitation_id: name, email: name + "@example.org", role: "booth_renter" }));
+  const booths = [{ id: "booth-bea", phone: "555", outstanding_cents: 100 }];
+  const merged = mergePeople({ members, invitations }, [portal("zoe"), portal("bea"), portal("kit", { status: "archived" })], booths);
+  assert.deepEqual(merged.people.map(({ name }) => name), ["Ann", "Bea", "Old kit", "Old zoe"]);
+  // Only someone who isn't here in any way is still an invitation.
+  assert.deepEqual(merged.invitations.map(({ email }) => email), ["new@example.org"]);
+  const [ann, bea, kit, zoe] = merged.people;
+  assert.deepEqual([ann.account, ann.booth, bea.booth.outstanding_cents, bea.phone, zoe.offer.invitation_id], [null, null, 100, "555", "zoe"]);
+  assert.deepEqual([bea, zoe, { ...zoe, offer: null }].map(personLabel), ["Stylist · Booth renter", "Booth renter · Invited to BlendIQ", "Booth renter · Rent only"]);
+  assert.deepEqual([ann, bea, kit, zoe].map(hasLeft), [false, false, true, false]);
+  assert.equal(personPath("qbg", "bea"), "/account/organizations/qbg/team/bea");
+  // Another salon only has its team.
+  assert.deepEqual(mergePeople({ members, invitations: [] }).people.map(({ account }) => account), [null, null]);
+
+  assert.equal(setupStatus(bea.account), null);
+  const soon = new Date(Date.now() + 1000).toISOString();
+  for (const [more, message] of [
+    [{ delivery: "failed" }, /delivered/], [{ delivery: "sent" }, /new setup link/], [{ delivery: "sent", setup_expires_at: new Date(0).toISOString() }, /expired/],
+    [{ delivery: "sent", setup_expires_at: soon }, /haven’t used/], [{ delivery: "sending", setup_expires_at: soon }, /couldn’t confirm/],
+  ]) assert.match(setupStatus({ status: "pending", ...more }), message);
 });
 
 // What a designed email links to, and the facts in its panel.
@@ -1439,6 +1585,7 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
     return Response.json(request.method === "PATCH" ? row : [row]);
   });
   const access = { PORTAL_PATH: "/account/salon", salonService: () => service };
+  const joining = [{ invitation_id: "another", organization_id: "another-salon" }];
   const mail = [];
   const invitations = importTS("lib/salon/invitations.ts", {
     "server-only": {}, "@/lib/salon/access": access, "@/lib/seo": { SITE_URL: site },
@@ -1451,8 +1598,10 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
   });
   const { finishSetup } = importTS("app/(account-access)/account/salon/setup/actions.ts", {
     "@/lib/salon/access": access, "@/lib/salon/invitations": invitations,
-    "@/lib/salon/password": importTS("lib/salon/password.ts"),
-    "@/app/supabase/server": async () => ({ auth: { signInWithPassword: async () => ({ data: { user } }) } }),
+    "@/lib/salon/password": importTS("lib/salon/password.ts"), "@/lib/organizations": { invitationPath: (id) => "/account/invitations/" + id },
+    "@/app/supabase/server": async () => ({
+      auth: { signInWithPassword: async () => ({ data: { user } }) }, rpc: async () => ({ data: { invitations: joining }, error: null }),
+    }),
     "next/navigation": { redirect(url) { throw new Error("redirect " + url); } },
   });
   const send = () => invitations.invitePending(org, row.id);
@@ -1487,6 +1636,13 @@ test("setup links survive delivery errors, rotate, expire and allow only one pas
   assert.equal(row.setup_hash, null);
   assert.ok(row.activated_at);
   assert.match((await finishSetup({}, form)).error, /expired/);
+
+  // Someone the salon also invited to BlendIQ goes on to answer that.
+  Object.assign(row, { status: "pending", activated_at: null });
+  joining.push({ invitation_id: "mine", organization_id: org });
+  assert.ok((await send()).success);
+  form.set("token", token(mail.at(-1)));
+  await assert.rejects(finishSetup({}, form), /redirect \/account\/invitations\/mine$/);
 });
 
 test("rent invoice events update the rent ledger and never a BlendIQ subscription", async () => {
@@ -1821,13 +1977,13 @@ test("only an owner's confirmed payment for this renter's invoice reaches Stripe
     "next/navigation": {},
     "@/lib/business-dashboard": { BUSINESS_DASHBOARD_PATH: "/dashboard" },
     "@/lib/business-locations": {
-      locationPath: () => "/location", renterPath: () => "/renter",
+      locationPath: () => "/location",
       requireBoothRenter: async () => {
         if (!allowed) throw new Error("NEXT_NOT_FOUND");
         return { user: { id: "owner-1" }, supabase: { from: () => query }, organizationId: "qbg", location: { id }, renter: { id } };
       },
     },
-    "@/lib/booth-rentals": booth,
+    "@/lib/booth-rentals": booth, "@/lib/organizations": { organizationPath }, "@/lib/salon/access": {},
     "@/lib/salon/rent": { recordRentCash, startCashRent },
   });
   const form = new FormData();
@@ -1988,10 +2144,10 @@ test("saving a contract explains locked terms and reports when Stripe could not 
     "next/navigation": {},
     "@/lib/business-dashboard": { BUSINESS_DASHBOARD_PATH: "/dashboard" },
     "@/lib/business-locations": {
-      locationPath: () => "/location", renterPath: () => "/renter",
+      locationPath: () => "/location",
       requireBoothRenter: async () => ({ supabase, organizationId: "qbg", location: { id }, renter: { id } }),
     },
-    "@/lib/booth-rentals": booth,
+    "@/lib/booth-rentals": booth, "@/lib/organizations": { organizationPath }, "@/lib/salon/access": {},
     "@/lib/salon/rent": { syncRentBilling },
   });
   const form = new FormData();
@@ -3066,7 +3222,6 @@ function accountMenu({ teams = [], business = null, salon = null, invitations = 
       managesSalon: (role) => role === "owner" || role === "admin",
       mySalonAccount: async () => salon,
       PORTAL_PATH: "/account/salon",
-      ROSTER_PATH: "/account/dashboard/salon",
     },
     "@/lib/salon-sections": salonSections,
   });
@@ -3081,14 +3236,14 @@ test("one account menu has every page that a person's roles open", async () => {
   assert.deepEqual(menuOf(await accountMenu()), [everyone]);
 
   const owner = await accountMenu(qbg("owner"));
-  assert.deepEqual(menuOf(owner), [everyone, ["Business", ["Overview", "Locations", "Team", "Salon onboarding", ...allSections.slice(2)]]]);
+  assert.deepEqual(menuOf(owner), [everyone, ["Business", ["Overview", "Locations", ...allSections.slice(1)]]]);
   const hrefs = owner.flatMap(({ links }) => links.map(({ href }) => href));
   assert.equal(new Set(hrefs).size, hrefs.length);
-  assert.deepEqual(hrefs.slice(2, 6), ["/account/organizations/qbg/overview", "/account/dashboard/locations", "/account/organizations/qbg", "/account/dashboard/salon"]);
+  assert.deepEqual(hrefs.slice(2, 5), ["/account/organizations/qbg/overview", "/account/dashboard/locations", "/account/organizations/qbg"]);
   assert.deepEqual(owner[1].links.filter(({ divided }) => divided).map(({ label }) => label), ["Services", "Finances"]);
 
   // Only owners can open locations.
-  assert.deepEqual(menuOf(await accountMenu(qbg("admin"))), [everyone, ["Business", ["Overview", "Team", "Salon onboarding", ...allSections.slice(2)]]]);
+  assert.deepEqual(menuOf(await accountMenu(qbg("admin"))), [everyone, ["Business", allSections]]);
   assert.deepEqual(menuOf(await accountMenu(qbg("member"))), [everyone, ["Business", ["Team", "Calendar"]]]);
 
   assert.deepEqual(menuOf(await accountMenu({ salon: { role: "stylist" } })), [everyone, ["Salon", ["Salon portal"]]]);
@@ -3118,7 +3273,7 @@ test("the account menu counts invitations and leaves out what it can't load", as
   const logged = mock.method(console, "error", () => {});
   const down = async () => { throw new Error("Database down"); };
   const groups = await accountMenu({ business: { organizationId: "qbg", role: "owner" }, getMyTeam: down });
-  assert.deepEqual(menuOf(groups), [everyone, ["Business", ["Locations", "Salon onboarding"]]]);
+  assert.deepEqual(menuOf(groups), [everyone, ["Business", ["Locations"]]]);
   assert.equal(groups[0].links[0].waiting, undefined);
   assert.equal(logged.mock.callCount(), 1);
 });
