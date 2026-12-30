@@ -21,6 +21,8 @@ export const PLANS = {
       "Unlimited appointment texts and reminders",
       "Waitlist, with automatic texts",
       "Backbar Butler",
+      "Analytics for your clients, services and schedule",
+      "Punch cards that reward your regulars",
       "Document uploads and receipt storage",
       "Share your book with anyone you like",
       "All six booking page looks",

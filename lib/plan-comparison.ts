@@ -108,6 +108,16 @@ export const COMPARISON: readonly { title: string; rows: readonly ComparisonRow[
         detail: "Take cards through your own Stripe or Square account. They charge their usual fees.",
         values: everyPlan,
       },
+      {
+        name: "Analytics",
+        detail: "Your best clients and services, who hasn’t been back, and when you’re busiest.",
+        values: fromPro,
+      },
+      {
+        name: "Punch cards",
+        detail: "Clients earn a reward for coming back. Visits add punches by themselves, and it comes off at checkout.",
+        values: fromPro,
+      },
       { name: "Receipt storage", detail: "Keep a photo of the receipt with each expense.", values: fromPro },
       { name: "Backbar Butler", detail: "Track color and retail stock, scan barcodes and see what’s running low.", values: fromPro },
     ],
