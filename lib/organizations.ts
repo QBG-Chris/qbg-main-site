@@ -165,6 +165,8 @@ export type TeamPlan = {
   covers_me?: boolean;
   /** How many bookable people it covers with its owner, or will once it's on. */
   seats?: number;
+  /** Seats that people were invited to and haven't answered about yet. */
+  invited?: number;
   /** Accounts that don't take clients, with the ones that have been offered. */
   free_accounts?: number;
   every?: BillingPeriod;

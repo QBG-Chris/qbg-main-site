@@ -7,16 +7,17 @@ import { Badge } from "@/components/ui/badge";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { InviteFields, type RentingSalon } from "@/components/team-workspace/invite-fields";
 import { NeedsPro } from "@/components/team-workspace/needs-pro";
+import { OpenPlaces } from "@/components/team-workspace/open-places";
 import { formatRent } from "@/lib/booth-rentals";
 import { assignableRoles, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
   organizationPath, type MyPlace, type OrganizationInvitation, type TeamPlan,
 } from "@/lib/organizations";
-import { describeUnpaid, FREE_ACCOUNTS, formatCents, monthlyPrice } from "@/lib/plan";
+import { describeUnpaid, FREE_ACCOUNTS, formatCents, INCLUDED_SEATS, monthlyPrice, openPlaces } from "@/lib/plan";
 import type { SalonLocation } from "@/lib/salon/access";
 import type { TeamDirectory } from "@/lib/team-directory";
 import { hasLeft, personLabel, personPath, setupStatus, type TeamPerson } from "@/lib/team-people";
-import { isFree, membershipLabel, placeLabel, TERM_ROLES, termFields, termsOf } from "@/lib/team-terms";
+import { isFree, membershipLabel, placeLabel, TERM_ROLES, termFields, termsOf, type TermRole } from "@/lib/team-terms";
 import { cn } from "@/lib/utils";
 import { invitePeople, withdrawInvitation } from "../actions";
 import { addPerson } from "../person-actions";
@@ -157,11 +158,15 @@ const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: 
 /** The salon's plan in a line or two. Billing has the rest. */
 function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
   const {
-    salon_pays: isOn, is_given: isGiven, ends_at: endsAt, needs_payment: owes, seats = 0, free_accounts: free = 0, every = "month", cents = 0,
+    salon_pays: isOn, is_given: isGiven, ends_at: endsAt, needs_payment: owes, seats = 0, every = "month", cents = 0,
     invited_cents: invited, grace_ends_at: graceEndsAt, unpaid_people: unpaid = 0, unpaid_until: unpaidUntil,
   } = plan;
   const warns = owes || unpaid > 0;
-  const has = `${seats} bookable ${seats === 1 ? "person" : "people"}, and ${free} of ${FREE_ACCOUNTS} free accounts`;
+  const open = openPlaces(plan);
+  const left = `${open.free} of ${FREE_ACCOUNTS} free accounts available`;
+  const has = open.seats
+    ? `${open.seats} of ${INCLUDED_SEATS} included seats and ${left}`
+    : `${seats} bookable ${seats === 1 ? "person" : "people"}, with ${left}`;
   return (
     <div id="plans" className={cn(
       "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl border p-4 text-sm",
@@ -173,7 +178,7 @@ function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: st
           : unpaid > 0 ? describeUnpaid(unpaid, unpaidUntil)
           : !isOn ? `Teams isn’t on. It’s ${monthlyPrice("teams")} a month for the owner and 1 bookable team member.`
           : isGiven ? `${has}, at no cost.`
-          : `${has}: ${formatCents(cents)} a ${every}.`}
+          : `${has}, for ${formatCents(cents)} a ${every}.`}
         {!warns && isOn && endsAt && ` Teams ends on ${planDay.format(new Date(endsAt))}.`}
         {!warns && isOn && !isGiven && !!invited && ` Open invitations would add ${formatCents(invited)}.`}
       </p>
@@ -186,7 +191,7 @@ function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: st
 
 /** Everyone at the salon, and the invitations still waiting. `start` is what the address asked to add. */
 export function OrganizationMembers({ people, invitations, handover, place, start, ...organization }: Organization & TeamDirectory & {
-  place: MyPlace; start?: Pick<RentingSalon, "locationId" | "startsRenting">;
+  place: MyPlace; start?: Pick<RentingSalon, "locationId" | "startsRenting"> & { role?: TermRole };
 }) {
   const { organizationId, viewer, plan, locations } = organization;
   const here = people.filter((person) => !hasLeft(person));
@@ -199,16 +204,22 @@ export function OrganizationMembers({ people, invitations, handover, place, star
     <div className={page}>
       {needsPro && <NeedsPro place={place} what="Inviting people" />}
       {(!needsPro || renting) && (
-        <Editor label={!renting ? "Invite people" : needsPro ? "Add a booth renter" : "Add someone"} open={start?.startsRenting}>
-          <ActionForm action={(renting ? addPerson : invitePeople).bind(null, organizationId)} submitLabel={renting ? "Add to the team" : "Send invitation"} resetOnSuccess>
-            <InviteFields roles={termRoles(viewer.role)} cost={costOf(plan)} salon={renting} />
-            {!renting && (
-              <p className="text-sm text-muted-foreground">
-                We’ll email each of them a link to sign in with that address and accept. They can also accept in the BlendIQ app. An invitation is open for 14 days.
-              </p>
-            )}
-          </ActionForm>
-        </Editor>
+        <div id="invite" className="scroll-mt-24">
+          <Editor
+            // Another kind of place starts the form over.
+            key={start?.role} label={!renting ? "Invite people" : needsPro ? "Add a booth renter" : "Add someone"}
+            open={start?.startsRenting || Boolean(start?.role)}
+          >
+            <ActionForm action={(renting ? addPerson : invitePeople).bind(null, organizationId)} submitLabel={renting ? "Add to the team" : "Send invitation"} resetOnSuccess>
+              <InviteFields roles={termRoles(viewer.role)} cost={costOf(plan)} salon={renting} role={start?.role} />
+              {!renting && (
+                <p className="text-sm text-muted-foreground">
+                  We’ll email each of them a link to sign in with that address and accept. They can also accept in the BlendIQ app. An invitation is open for 14 days.
+                </p>
+              )}
+            </ActionForm>
+          </Editor>
+        </div>
       )}
       {plan && <PlanNote plan={plan} organizationId={organizationId} />}
       {invitations.length > 0 && (
@@ -225,7 +236,10 @@ export function OrganizationMembers({ people, invitations, handover, place, star
         description={viewer.role === "owner" && renting ? "Open someone for their role, contract, booth and rent." : "Open someone to see and change their place on the team."}
       >
         <LoadingStatus>{`Members: ${here.length}. Invitations waiting: ${invitations.length}.`}</LoadingStatus>
-        <ul className="-my-4 divide-y divide-border">{here.map(row)}</ul>
+        <ul className="-my-4 divide-y divide-border">
+          {here.map(row)}
+          {!needsPro && <OpenPlaces plan={plan} organizationId={organizationId} />}
+        </ul>
       </DashboardSection>
       {past.length > 0 && (
         <Editor label={`Past renters (${past.length})`}>

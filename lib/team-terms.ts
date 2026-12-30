@@ -64,7 +64,7 @@ export const TAKES_CLIENTS_CHOICES: Record<(typeof TAKES_CLIENTS)[number], { lab
 export const isBookable = (role: string, takesClients?: boolean | null) =>
   role === "admin" ? takesClients ?? true : role === "owner" || role === "stylist" || role === "booth_renter";
 
-export const BILLING_LABELS: Record<BillingChoice, string> = { organization: "Organization", individual: "Individual" };
+export const BILLING_LABELS: Record<BillingChoice, string> = { organization: "The salon", individual: "They do" };
 
 const oneOf = <T extends string>(options: readonly T[], value: unknown) => options.find((option) => option === value);
 
@@ -122,10 +122,13 @@ export const isFree = ({ role, takes_clients }: Placed) => !isBookable(role, tak
 export const sharesBook = ({ role, employment_type, takes_clients }: TeamTerms) =>
   employment_type === "commission" && isBookable(role, takes_clients);
 
-/** "Stylist · Commission", or only the role without terms. */
+/**
+ * "Stylist · Commission", or only the role without terms, and for someone who doesn't take clients:
+ * how they work for the salon only matters for those who do.
+ */
 export function placeLabel(row: { role: string } & StoredTerms) {
   const terms = termsOf(row);
-  return terms ? `${roleLabel(terms.role)} · ${EMPLOYMENT[terms.employment_type].label}` : roleLabel(row.role);
+  return terms?.takes_clients ? `${roleLabel(terms.role)} · ${EMPLOYMENT[terms.employment_type].label}` : roleLabel(row.role);
 }
 
 /** "Teams seat", "Free account" or "Pro of their own". */

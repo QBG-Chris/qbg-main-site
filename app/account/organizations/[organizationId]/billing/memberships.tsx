@@ -1,5 +1,6 @@
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection } from "@/components/business-dashboard/dashboard-ui";
+import { OpenPlaces } from "@/components/team-workspace/open-places";
 import { Panel } from "@/components/team-workspace/workspace-ui";
 import { canChangePerson } from "@/lib/organization-roles";
 import type { OrganizationMember, TeamPlan } from "@/lib/organizations";
@@ -65,10 +66,11 @@ export function Memberships({ members, viewer, organizationId, plan }: {
             </li>
           );
         })}
+        <OpenPlaces plan={plan} organizationId={organizationId} />
       </ul>
       <dl className="space-y-1.5 border-t border-border pt-4 text-sm tabular-nums">
         <div className="flex justify-between gap-4">
-          <dt>Free accounts{free !== undefined && `, ${free} of ${FREE_ACCOUNTS} used`}</dt>
+          <dt>Free accounts{free !== undefined && `, ${Math.max(FREE_ACCOUNTS - free, 0)} of ${FREE_ACCOUNTS} available`}</dt>
           <dd>{formatCents(0)}</dd>
         </div>
         {isGiven ? (

@@ -17,7 +17,7 @@ const PERIODS = [7, 30, 90];
 /** "12% more than the 30 days before" */
 function compare(now: number, before: number, days: number) {
   const than = `the ${days} days before`;
-  if (before === 0) return now === 0 ? `Same as ${than}` : `None in ${than}`;
+  if (before === 0) return `None in ${than}${now === 0 ? " either" : ""}`;
   const change = Math.round(((now - before) / before) * 100);
   return change === 0 ? `Same as ${than}` : `${Math.abs(change)}% ${change > 0 ? "more" : "less"} than ${than}`;
 }
@@ -66,9 +66,9 @@ export default async function OverviewPage({ params, searchParams }: {
       <Stats items={[
         { label: "Revenue", value: dollars(sales), detail: compare(sales, numbers.sales_before, days) },
         { label: "Completed visits", value: numbers.visits, detail: compare(numbers.visits, numbers.visits_before, days) },
-        { label: "Average visit", value: numbers.visits ? dollars(sales / numbers.visits) : "–", detail: `${dollars(numbers.retail)} of it all is retail` },
+        { label: "Average visit", value: numbers.visits ? dollars(sales / numbers.visits) : "–", detail: numbers.visits ? `${dollars(numbers.retail)} of it all is retail` : "No completed visits yet" },
         { label: "Today", value: numbers.today, detail: `${numbers.next_week} booked in the next 7 days` },
-        { label: "Canceled", value: numbers.canceled, detail: `${numbers.no_shows === 1 ? "1 client" : `${numbers.no_shows} clients`} didn’t show up` },
+        { label: "Canceled", value: numbers.canceled, detail: numbers.no_shows ? `${numbers.no_shows === 1 ? "1 client" : `${numbers.no_shows} clients`} didn’t show up` : "Nobody missed a visit" },
         { label: "Online requests", value: numbers.requests, detail: "Waiting for their stylist" },
       ]} />
       {rent && (

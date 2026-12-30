@@ -57,6 +57,15 @@ export const INCLUDED_SEATS = 2;
 /** Front desk, and managers who don't take clients. The database refuses a fourth. */
 export const FREE_ACCOUNTS = 3;
 
+/**
+ * How many of the places that come with Teams nobody has or was invited to. None while Teams is off,
+ * and none that the plan doesn't count.
+ */
+export const openPlaces = (plan: { salon_pays: boolean; seats?: number; invited?: number; free_accounts?: number } | null) => ({
+  seats: plan?.salon_pays && plan.seats !== undefined ? Math.max(INCLUDED_SEATS - plan.seats - (plan.invited ?? 0), 0) : 0,
+  free: plan?.salon_pays && plan.free_accounts !== undefined ? Math.max(FREE_ACCOUNTS - plan.free_accounts, 0) : 0,
+});
+
 /** The salon whose Teams covers someone. `endsAt` is set once it has chosen to stop, or its gift ends. */
 export type PaidBy = { name: string; endsAt: string | null };
 
