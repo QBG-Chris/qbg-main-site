@@ -124,7 +124,7 @@ export async function saveTemplate(organizationId: string, id: string, _: FormRe
   const template = TEXT_TEMPLATES.find((one) => one.id === id);
   if (!template) return { error: "Choose a text." };
   const text = plainText(formText(form, "text"));
-  const usesStandard = checked(form, "use_default") || text === template.standard;
+  const usesStandard = text === template.standard;
   const problem = usesStandard ? null : templateProblem(text);
   if (problem) return { error: problem };
   // They're saved together, so start from what's there now.
