@@ -103,7 +103,7 @@ export async function switchPlan(scope: BillingScope, { plan, every }: PlanOptio
   }
   const name = `BlendIQ ${PLANS[plan].name}, paid ${every}ly`;
   return { success: result === "changed"
-    ? `You’re on ${name}. The app shows a new plan in a moment.`
+    ? `You’re on ${name}.`
     : `You’ll move to ${name}, when the period you’ve paid for ends.` };
 }
 
@@ -129,6 +129,6 @@ export async function changePlanCancellation(
     return { error: "Couldn’t update your plan. Refresh this page and try again." };
   }
   revalidatePath(billingPath(scope));
-  if (scope !== "blendiq") return { success: cancel ? "The salon will stop paying when this period ends." : "The salon will keep paying for the team." };
+  if (scope !== "blendiq") return { success: cancel ? "The salon’s Teams will end when this period does." : "The salon’s Teams will keep renewing." };
   return { success: cancel ? "Your plan is set to end." : "Your plan will keep renewing." };
 }

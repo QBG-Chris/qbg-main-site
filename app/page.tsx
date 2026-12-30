@@ -139,7 +139,7 @@ export default function Home() {
             </p>
             <p className="mt-4 text-lg leading-8 text-pretty text-muted-foreground">
               <strong className="font-semibold text-foreground">Start free, and stay free as long as you like.</strong>{" "}
-              When you want more, plans begin at {monthlyPrice("plus")} a month, and Pro brings in your whole team.{" "}
+              When you want more, Pro is {monthlyPrice("pro")} a month, and Teams brings in your whole salon.{" "}
               <Link href="/blend-iq/compare-plans" className="font-semibold text-primary underline underline-offset-4">
                 Compare plans
               </Link>

@@ -29,12 +29,10 @@ export function InvitationCard({ invitation, leaves = false }: { invitation: MyI
       </div>
       {terms ? (
         <>
-          <p className="font-medium">BlendIQ {membershipLabel(terms, true)}</p>
+          <p className="font-medium">{membershipLabel(terms, true)}</p>
           <ul className="list-disc space-y-2 pl-5">
             {[
-              billingAgreement(terms, {
-                hasPlan: invitation.has_plan ?? false, salonIsPaying: invitation.salon_is_paying ?? false,
-              }),
+              billingAgreement(terms, { hasPlan: invitation.has_plan ?? false }),
               ...agreement(terms),
             ].map((point) => <li key={point}>{point}</li>)}
           </ul>

@@ -4,24 +4,28 @@ import type { BillingPeriod } from "@/lib/plan";
 
 const idOf = (value: string | { id: string }) => (typeof value === "string" ? value : value.id);
 
-/** Moves a subscription to another price once the period that's paid for ends. Nothing is charged before. */
-export async function moveAtPeriodEnd(stripe: Stripe, subscriptionId: string, { price, every, quantity = 1, discounts }: {
-  price: string;
+type Line = { price: string; quantity: number };
+
+/** Moves a subscription to other prices once the period that's paid for ends. Nothing is charged before. */
+export async function moveAtPeriodEnd(stripe: Stripe, subscriptionId: string, { items, every, discounts }: {
+  items: Line[];
   every: BillingPeriod;
-  quantity?: number;
   /** Stripe drops a discount from a phase that doesn't name it. */
-  discounts?: { coupon: string }[];
+  discounts?: { discount: string }[];
 }) {
   const schedule = await stripe.subscriptionSchedules.create({ from_subscription: subscriptionId });
+  const kept = discounts?.length ? { discounts } : {};
   try {
     const [phase] = schedule.phases;
-    const { price: paid, quantity: now } = phase.items[0];
     await stripe.subscriptionSchedules.update(schedule.id, {
       end_behavior: "release",
       proration_behavior: "none",
       phases: [
-        { items: [{ price: idOf(paid), quantity: now }], ...(discounts && { discounts }), start_date: phase.start_date, end_date: phase.end_date },
-        { items: [{ price, quantity }], ...(discounts && { discounts }), duration: { interval: every, interval_count: 1 } },
+        {
+          items: phase.items.map(({ price, quantity }) => ({ price: idOf(price), quantity })), ...kept,
+          start_date: phase.start_date, end_date: phase.end_date,
+        },
+        { items, ...kept, duration: { interval: every, interval_count: 1 } },
       ],
     });
   } catch (error) {

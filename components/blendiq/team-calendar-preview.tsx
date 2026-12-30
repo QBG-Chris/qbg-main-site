@@ -64,7 +64,7 @@ const views = [
   },
   {
     label: "Whole salon", icon: Users,
-    text: "With Pro, the front desk books for your stylists from one calendar. Owners and managers see sales, and booth renters only show when they’re busy.",
+    text: "With Teams, the front desk books for your stylists from one calendar. Owners and managers see sales, and booth renters only show when they’re busy.",
   },
 ];
 const help = "Press a + to book someone. Press their visit to cancel it.";

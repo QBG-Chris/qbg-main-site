@@ -4,7 +4,7 @@ import { Check, Minus } from "lucide-react";
 import ApplyButton from "@/components/blendiq/apply-button";
 import { BillingSwitch, PlanPeriod, PlanPrice } from "@/components/blendiq/billing-switch";
 import LevelBands from "@/components/blendiq/level-bands";
-import { checkoutPath, PAID_PLANS, PLANS, TEAM_DISCOUNT } from "@/lib/plan";
+import { checkoutPath, FREE_ACCOUNTS, PAID_PLANS, PLANS, seatPriceOf } from "@/lib/plan";
 import { COMPARISON, isSame, type ComparisonRow, type PlanValue } from "@/lib/plan-comparison";
 import { createPageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
 export const metadata = createPageMetadata({
   title: "Compare BlendIQ Plans",
   description:
-    "See what’s in BlendIQ Free, Plus and Pro side by side: client photos, online booking, waitlist, backbar, automatic texts, salon teams and more.",
+    "See what’s in BlendIQ Free, Pro and Teams side by side: client photos, online booking, waitlist, backbar, automatic texts, salon teams and more.",
   path: "/blend-iq/compare-plans",
 });
 
@@ -23,10 +23,10 @@ const columns = [
 ];
 
 const changes = [
-  ["Moving up", "Pro starts as soon as you switch. You see what you’ll pay today before you agree to it."],
+  ["Moving up", "Pro starts as soon as you pay. For Teams, turn it on for your salon under Billing. If you have Pro by then, it ends and we refund the time you haven’t used."],
   ["Moving down or canceling", "You keep the plan you have until the end of the time you’ve paid for."],
   ["What you’ve saved", "Your clients, photos, documents, receipts and stock all stay, and you can still open them. You just can’t add more than your new plan has room for."],
-  ["Paying for a team", `Everyone on a team needs Pro. The salon pays for people on commission, and for booth renters the owner chooses who pays. The salon saves ${TEAM_DISCOUNT.each}% for each person it pays for, up to ${TEAM_DISCOUNT.most}% off its whole bill, monthly or yearly.`],
+  ["Growing your team", `Teams includes you and 1 bookable team member. Each one after that is ${seatPriceOf("month")} a month, or ${seatPriceOf("year")} a year, on the same bill. Up to ${FREE_ACCOUNTS} people who don’t take clients are free, and booth renters can keep a Pro plan of their own instead of using a seat.`],
 ];
 
 /**
@@ -87,8 +87,8 @@ export default function ComparePlansPage() {
         <h1 className="blendiq-title qbg-rise mt-7 [--rise-delay:80ms]">Compare plans</h1>
         <div className="qbg-rise mt-5 flex flex-wrap items-end justify-between gap-x-12 gap-y-7 [--rise-delay:160ms]">
           <p className="max-w-xl text-lg leading-8 text-pretty text-muted-foreground">
-            Free runs your book. Plus adds storage, a waitlist, your stock, and room for receipts and documents. Pro adds your team, and
-            automated text notifications / reminders.
+            Free runs your book. Pro adds automatic texts, a waitlist, your stock, and room for every photo, receipt and document. Teams brings in
+            your whole salon.
           </p>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
             <BillingSwitch />
@@ -117,7 +117,7 @@ export default function ComparePlansPage() {
                 <tr role="row" className={rowClass}>
                   <th role="columnheader" scope="col" className="flex flex-col justify-center px-8 text-left font-normal max-md:sr-only">
                     <span className="text-xl font-extrabold tracking-tight">What you get</span>
-                    <span className="mt-0.5 text-sm text-white/75">US dollars, for each stylist</span>
+                    <span className="mt-0.5 text-sm text-white/75">In US dollars</span>
                   </th>
                   {columns.map(({ name, price, per }, index) => (
                     <th

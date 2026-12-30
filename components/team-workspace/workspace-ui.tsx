@@ -15,15 +15,14 @@ export const quantity = (amount: number) => plainNumber.format(amount);
 
 /** Shown in place of a page's content when the database refuses it, or when it can't be loaded. */
 export function Unavailable({ refusal, organizationId }: { refusal?: string; organizationId?: string }) {
-  const needsPro = refusal?.includes("BlendIQ Pro");
+  // The database says which plan is missing, in words that are fit to show.
+  const needsPlan = refusal?.includes("BlendIQ Teams") || refusal?.includes("BlendIQ Pro");
   return (
     <div role="alert" className="mt-7 space-y-3 rounded-xl border border-border bg-muted/40 p-5 text-sm">
-      <p className="font-medium">
-        {needsPro ? "You need BlendIQ Pro to open this." : refusal ?? "This is temporarily unavailable. Refresh to try again."}
-      </p>
-      {needsPro && (
-        <Link href={organizationId ? `/account/organizations/${organizationId}/billing` : "/blend-iq/go-pro?plan=pro"} className="font-medium text-primary hover:underline">
-          See the salon’s billing
+      <p className="font-medium">{refusal ?? "This is temporarily unavailable. Refresh to try again."}</p>
+      {needsPlan && (
+        <Link href={organizationId ? `/account/organizations/${organizationId}/billing` : "/blend-iq/compare-plans"} className="font-medium text-primary hover:underline">
+          {organizationId ? "See the salon’s billing" : "Compare plans"}
         </Link>
       )}
     </div>

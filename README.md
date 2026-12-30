@@ -17,10 +17,18 @@ redirect URL list. Email recovery links should open in the browser that requeste
 the reset. The proxy exchanges the authorization code and persists the session.
 Older BlendIQ links with a recovery token pair are still supported.
 
-BlendIQ checkout uses the active USD prices with the lookup keys `plus-monthly`,
-`plus-yearly`, `pro-monthly` and `pro-yearly`, with a product for each plan. Keep the
-prices in `lib/plan.ts` aligned with Stripe: a plan whose price differs isn't sold.
-Paying yearly is offered once both yearly amounts there are filled in. Subscribe
+BlendIQ has three plans: Free, Pro and Teams. Someone buys Pro for themselves. Teams is
+bought for a salon, under its own Billing. Checkout uses the active USD prices with these
+lookup keys, with a product for each. Keep the prices in `lib/plan.ts` aligned with Stripe: a
+plan whose price differs isn't sold.
+
+| | Monthly | Yearly |
+| --- | --- | --- |
+| Pro | `pro-monthly`, $18.99 | `pro-yearly`, $189.99 |
+| Teams | `teams-monthly`, $39.99 | `teams-yearly`, $399.99 |
+| An extra seat | `teams-seat-monthly`, $11.99 | `teams-seat-yearly`, $119.99 |
+
+Paying yearly is offered once all three yearly amounts there are filled in. Subscribe
 `/api/stripe/webhook` to `checkout.session.completed`,
 `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.paid`.
 Booth rent needs a few more (see below).
@@ -33,25 +41,28 @@ Each person has one Stripe customer, made and saved before their first payment
 nobody can start two plans. The success page saves the plan as well as the webhook does, so
 it's on by the time someone is back in the app.
 
-BlendIQ unlocks a plan from that row: `tier` is `plus` or `pro`, `status` is
+BlendIQ unlocks Pro from that row: `tier` is `pro`, `status` is
 `active`, and `expires_at` is empty or in the future. After a payment fails (`past_due`) the
 plan stays on for 7 days, while Stripe tries the card again. The database keeps when that
 started in `past_due_since`, and `GRACE_DAYS` in `lib/plan.ts` is the same number as its
 `plan_private.grace`. Beta and gifted plans set
 `expires_at`. Checkout clears it, because a paid plan ends through its Stripe
 status. The database decides which plan counts, for the app and the booking site too
-(BlendIQ's `20261228180000_plans.sql`). `getBillingAccount` in `lib/billing.ts` follows the
+(BlendIQ's `20261230130000_teams_plan.sql`). `getBillingAccount` in `lib/billing.ts` follows the
 same rule, so someone given a plan sees it here and can't buy it again, though Stripe
 doesn't know them. The app shows the prices in
 `blend_iq/lib/src/widgets/subscription_gate.dart` and `membershipCents` in
-`blend_iq/lib/src/services/subscription_service.dart`, so change them there too.
+`blend_iq/lib/src/services/subscription_service.dart`, and a team's in
+`blend_iq/lib/src/features/team/team_price.dart`, so change them there too.
 
-People change plans on `/account/billing`, and choose there to pay monthly or yearly.
-`planMoves` in `lib/plan.ts` has the rules. Moving up to Pro or to a year starts right
-away and is charged the amount they were shown. A new year starts that day, with the
-rest of the old period taken off. Moving down to Plus or to months waits for the
-period they've paid for to end, with a Stripe subscription schedule. Going from Pro
-monthly to Plus yearly, or from Plus yearly to Pro monthly, takes two steps.
+People choose on `/account/billing` to pay monthly or yearly. `planMoves` in `lib/plan.ts`
+has the rules. A year starts right away and is charged the amount they were shown, with the
+rest of the old period taken off. Going back to months waits for the year they've paid for to
+end, with a Stripe subscription schedule. A salon does the same under its own Billing.
+
+To give someone a plan, set `tier` to `pro` in `Subscriptions`, with `expires_at` if it should
+end. `has_teams` gives Teams as well, to every salon they own, for as long as that Pro lasts.
+It only counts for a plan nobody pays for.
 
 Deleting a BlendIQ account stops its plan first. The app's `delete-account` function calls
 `DELETE /api/account-plan` with the person's access token, and deletes nothing unless that
@@ -206,32 +217,33 @@ The shared Blend IQ project already has the limits, from
 `supabase/migrations/20261225060029_invitation_emails.sql`. On a matching database,
 apply it after `teams`. Without it, nothing is emailed.
 
-### Salons that pay for their team
+### Teams
 
-Everyone on a team has Pro, and the team's pages open for each person once theirs has
-started. The salon always pays for people on commission, and whoever runs it chooses who
-pays for each booth renter. Its billing is turned on at
-`/account/organizations/[organizationId]/billing`, by the month or the year. The salon has
-its own Stripe customer, and one subscription to Pro with a seat for every person it pays
-for. When it pays for nobody, that stays at 0 seats until it does again. Its metadata
+A salon's pages need Teams. It includes the owner and one more person who takes clients, called
+"bookable" here, and everyone with one of those seats has everything in Pro. Each further
+bookable person is an extra seat.
+
+- **Commission** always uses a seat. **Booth renters** use one too, unless they pay for a Pro
+  of their own.
+- **Front desk, and managers who don't take clients,** have free accounts, up to 3. They get the
+  team's pages, and Free for anything of their own. The database refuses a fourth, counts the
+  ones that have been offered, and doesn't let anyone book them.
+
+It's turned on at `/account/organizations/[organizationId]/billing`, by the month or the year.
+`/blend-iq/go-pro?plan=teams` leads there. The salon has its own Stripe customer, and one
+subscription with a line for Teams and, when there are any, one for its extra seats. Its metadata
 `qbg_team` holds the organization's ID, and the webhook never saves it as one person's plan.
 
-The salon saves 2% for each person it pays for, up to 20%, off its whole bill
-(`teamDiscount` in `lib/plan.ts`). In Stripe that's a coupon, `blendiq-team-8` for 8%, which
-`lib/salon-plans.ts` makes the first time it's needed and swaps when the team changes. The
-database and the app have the same prices and discount to show what a team costs, so change
-them together.
-
-A salon that pays monthly makes up the difference on its next bill when its team changes.
-One that pays yearly is charged for someone new right away. If that fails, Stripe holds the
+A salon that pays monthly makes up the difference on its next bill when it adds or gives up a
+seat. One that pays yearly is charged for a new seat right away. If that fails, Stripe holds the
 change back, and the people who had Pro keep it. The new person has Pro for 7 days, and then
 only theirs stops. The daily check stops trying the card then too. Another card, a change to
-the team or **Try the payment again** under Billing tries it once more. Going from yearly to monthly waits for the
-year to be up: the metadata `qbg_next_period` remembers it, and the schedule in Stripe is
-made again from that each time the team changes.
+the team or **Try the payment again** under Billing tries it once more. Going from yearly to
+monthly waits for the year to be up: the metadata `qbg_next_period` remembers it, and the
+schedule in Stripe is made again from that each time the team changes.
 
 `settleSalonPlan` in `lib/salon-plans.ts` makes the bill match the team and saves it in
-`salon_plans`. It also ends the plans that people on the team pay for themselves, refunds the
+`salon_plans`. It also ends the plans that people with a seat pay for themselves, refunds the
 time they haven't used to the card they paid with, and emails them. It runs from the webhook, after someone joins or leaves on
 this site, when the app calls `POST /api/salon-plans`, and once a day from `vercel.json`
 for anything that was missed. The daily run needs `CRON_SECRET` in the Vercel project's
@@ -239,12 +251,12 @@ production settings. Without it, it's refused every day and the logs say so. Whe
 right, it emails `CONTACT_TO_EMAIL`.
 
 Only the owner can stop a salon's plan. Managers can change its card, and the owner is emailed
-when they do. Anyone can create a salon. Without Pro of their own they land on Billing, where
-one checkout covers them and everyone who joins later.
+when they do. Anyone can create a salon, and then lands on Billing to turn on Teams.
 
 Handing a salon over takes the new owner's yes. If the salon is being charged they add a card
 first (`lib/salon-handover.ts`): it goes on the salon's billing, the database changes the owner,
-and the old owner's card comes off. If the database refuses, the old card goes back.
+and the old owner's card comes off. If the database refuses, the old card goes back. Teams that
+was given to an owner stays theirs, so the salon needs billing of its own first.
 
 ### Emails about plans and teams
 
@@ -254,7 +266,7 @@ app or here, and nobody hears twice. `sendEmailsSoon` runs after anything that c
 team, and the daily check sends what's left. A new kind needs its name in the check on
 `plan_private.emails` and its words in `describeEmail`.
 
-Apply BlendIQ's migrations up to `supabase/migrations/20261229140000_billing_fixes.sql` before
+Apply BlendIQ's migrations up to `supabase/migrations/20261230130000_teams_plan.sql` before
 deploying this. Without it, nobody's plan can be read.
 
 ### A salon's workspace
@@ -271,7 +283,7 @@ Apply BlendIQ's five `20261229` migrations before deploying this. The order is i
 
 ## Client emails from BlendIQ
 
-Texts that BlendIQ sends are part of Pro. On Free and Plus, the app asks
+Texts that BlendIQ sends are part of Pro. On Free, the app asks
 `app/api/client-email/route.ts` to email a client about their appointment, with the same
 SMTP variables. It sends the stylist's access token, and the route reads the appointment
 as that stylist. `lib/client-emails.ts` writes the whole email from the saved appointment.

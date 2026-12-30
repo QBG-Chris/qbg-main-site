@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
-  BILLING_PERIODS, checkoutPath, offersYearly, PAID_PLANS, PLANS, priceOf, yearlySaving, type PlanOption,
+  BILLING_PERIODS, checkoutPath, offersYearly, PAID_PLANS, PLANS, priceOf, seatPriceOf, yearlySaving, type PlanOption,
 } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
@@ -49,6 +49,9 @@ export function PlanChoice({ plan, every, children }: PlanOption & { children: R
           <p className="mt-3 text-3xl font-bold tabular-nums">
             {priceOf({ plan, every })} <span className="text-base font-normal text-muted-foreground">/ {every}</span>
           </p>
+          {plan === "teams" && (
+            <p className="mt-1 text-sm text-muted-foreground">+ {seatPriceOf(every)} a {every} for each extra bookable team member</p>
+          )}
         </CardHeader>
         <CardContent>
           <div className="mb-6 space-y-3">

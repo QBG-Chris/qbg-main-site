@@ -2,13 +2,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check, Plus } from "lucide-react";
 import ApplyButton from "@/components/blendiq/apply-button";
-import { BillingSwitch, PlanPeriod, PlanPrice } from "@/components/blendiq/billing-switch";
+import { BillingSwitch, PlanPeriod, PlanPrice, SeatPrice } from "@/components/blendiq/billing-switch";
 import DemoShowcase from "@/components/blendiq/demo-showcase";
 import { ClientVaultPreview, DashboardPreview } from "@/components/blendiq/hero-screens";
 import LevelBands from "@/components/blendiq/level-bands";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FREE_FEATURES, monthlyPrice, PLANS, TEAM_DISCOUNT } from "@/lib/plan";
+import { FREE_ACCOUNTS, FREE_FEATURES, monthlyPrice, PLANS, seatPriceOf } from "@/lib/plan";
 import { createPageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import blendiqIcon from "@/public/email/auth/blendiq-icon.png";
@@ -28,8 +28,10 @@ const questions = [
   ["What does it run on?", "iPhone, Android, Windows, Mac and the web. You sign in with the same account everywhere."],
   ["Do my clients need an account to book?", "No. They open your link, choose a service and time, and send a request."],
   ["What does Free include?", "Your clients, appointments, online booking, finances and forms, with room for 100 client photos. It’s free for as long as you like."],
-  ["Do texts cost extra?", "No. With Pro, BlendIQ sends unlimited appointment texts and reminders. On Free and Plus, you email clients from BlendIQ or text them from your own phone."],
-  ["Who pays when a salon uses BlendIQ together?", `Everyone on a team needs Pro. The salon pays for people on commission, and for booth renters the owner chooses who pays. The salon saves ${TEAM_DISCOUNT.each}% for each person it pays for, up to ${TEAM_DISCOUNT.most}% off its whole bill.`],
+  ["Do texts cost extra?", "No. With Pro, BlendIQ sends unlimited appointment texts and reminders. On Free, you email clients from BlendIQ or text them from your own phone."],
+  ["What’s the difference between Pro and Teams?", `Pro is for one stylist. Teams is for a salon: it gives you and 1 bookable team member everything in Pro, and opens the Team Calendar and the salon’s own pages. Each bookable team member after that is ${seatPriceOf("month")} a month.`],
+  ["Does my front desk need a seat?", `No. A seat is for someone who takes clients. Up to ${FREE_ACCOUNTS} people who don’t, such as front desk and managers, are free.`],
+  ["What about booth renters?", `You choose. A booth renter can use one of the salon’s seats, or keep a ${monthlyPrice("pro")} Pro plan of their own and join your team without one. Their clients and sales stay private either way.`],
   ["Can I take my data with me if I leave?", "Yes. Export your clients, appointments, backbar, bookings and finances as spreadsheets from Settings."],
 ];
 
@@ -66,7 +68,7 @@ export default function BlendIqPage() {
             <div className="qbg-rise max-w-[28.5rem] [--rise-delay:160ms]">
               <p className={leadClass}>
                 BlendIQ handles online booking, client formulas, texts, backbar and your numbers. It’s made for independent and
-                commission stylists. Start free, and add more from {monthlyPrice("plus")} a month.
+                commission stylists, and the salons they work in. Start free, and go Pro for {monthlyPrice("pro")} a month.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <ApplyButton className="px-5.5" />
@@ -123,7 +125,7 @@ export default function BlendIqPage() {
           <h2 data-reveal id="pricing-title" className="blendiq-heading">Start free, and grow into the rest</h2>
           <div data-reveal className="mt-5 flex flex-wrap items-center justify-between gap-x-12 gap-y-5">
             <p className={cn(leadClass, "max-w-xl")}>
-              Prices are in US dollars, for each stylist. Salons save {TEAM_DISCOUNT.each}% for each person they pay for, up to {TEAM_DISCOUNT.most}%.
+              Free and Pro are for one stylist. Teams is for a whole salon. Prices are in US dollars.
             </p>
             <BillingSwitch />
           </div>
@@ -135,17 +137,18 @@ export default function BlendIqPage() {
               <FeatureList features={FREE_FEATURES} className="mt-7" />
             </div>
             <div data-snow="card" data-reveal className="rounded-3xl border border-border bg-card p-7 text-card-foreground [--reveal-delay:100ms] sm:p-10">
-              <h3 className="text-xl font-bold">BlendIQ {PLANS.plus.name}</h3>
-              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="plus" /></p>
-              <p className="mt-2 text-lg text-muted-foreground"><PlanPeriod plan="plus" /></p>
-              <FeatureList features={PLANS.plus.features} className="mt-7" />
+              <h3 className="text-xl font-bold">BlendIQ {PLANS.pro.name}</h3>
+              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="pro" /></p>
+              <p className="mt-2 text-lg text-muted-foreground"><PlanPeriod plan="pro" /></p>
+              <FeatureList features={PLANS.pro.features} className="mt-7" />
             </div>
             {/* The dark theme's colors in every theme. */}
             <div data-snow="card" data-reveal className="dark rounded-3xl bg-[#1e131c] p-7 text-white ring-1 ring-white/10 [--reveal-delay:200ms] sm:p-10">
-              <h3 className="text-xl font-bold">BlendIQ {PLANS.pro.name}</h3>
-              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="pro" /></p>
-              <p className="mt-2 text-lg text-white/75"><PlanPeriod plan="pro" /></p>
-              <FeatureList features={PLANS.pro.features} className="mt-7" />
+              <h3 className="text-xl font-bold">BlendIQ {PLANS.teams.name}</h3>
+              <p className="mt-2 text-5xl font-extrabold tracking-[-0.04em] tabular-nums"><PlanPrice plan="teams" /></p>
+              <p className="mt-2 text-lg text-white/75"><PlanPeriod plan="teams" /></p>
+              <SeatPrice className="mt-1 block text-white/75" />
+              <FeatureList features={PLANS.teams.features} className="mt-7" />
             </div>
           </div>
           <div data-reveal className="mt-8 flex flex-wrap gap-3">

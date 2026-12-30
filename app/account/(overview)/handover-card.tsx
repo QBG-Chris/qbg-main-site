@@ -5,7 +5,7 @@ import { CardSetup } from "@/components/billing/payment-method-form";
 import { useSave } from "@/components/business-dashboard/use-save";
 import { SaveButton } from "@/components/ui/save-button";
 import type { MyHandover, TeamPlan } from "@/lib/organizations";
-import { countPeople, formatCents } from "@/lib/plan";
+import { formatCents } from "@/lib/plan";
 
 /** An offer, with what the salon costs when it's being charged. */
 export type OfferedSalon = MyHandover & { plan: TeamPlan | null };
@@ -30,7 +30,7 @@ export function HandoverCard({ offer }: { offer: OfferedSalon }) {
         {needsCard && (
           <li>
             {plan?.seats
-              ? `The salon pays ${formatCents(plan.cents ?? 0)} a ${plan.every ?? "month"} for ${countPeople(plan.seats)}. From now on that’s charged to your card, and receipts go to you.`
+              ? `The salon pays ${formatCents(plan.cents ?? 0)} a ${plan.every ?? "month"} for Teams, with ${plan.seats} bookable ${plan.seats === 1 ? "person" : "people"}. From now on that’s charged to your card, and receipts go to you.`
               : "The salon is charged to your card from now on, and receipts go to you."}
             {plan?.needs_payment && " Its last payment didn’t go through, so there’s an open invoice to pay under Billing."}
           </li>

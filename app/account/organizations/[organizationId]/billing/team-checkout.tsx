@@ -6,7 +6,7 @@ import { BILLING_PERIODS, describeTeam, formatCents, offersYearly, teamCents, ty
 import { showToast } from "@/lib/toasts";
 import { finishTeamPlan, startTeamPlan } from "./actions";
 
-/** Choosing how often the salon pays for its team, and paying, in place. */
+/** Choosing how often the salon pays for Teams, and paying, in place. */
 export function TeamCheckout({ organizationId, people, children }: { organizationId: string; people: number; children: ReactNode }) {
   const [every, setEvery] = useState<BillingPeriod>("month");
   const [message, setMessage] = useState("");
@@ -38,8 +38,8 @@ export function TeamCheckout({ organizationId, people, children }: { organizatio
       {children}
       <p className="text-sm text-muted-foreground">
         {every === "year"
-          ? "When someone the salon pays for joins, you pay for the rest of their year right away. When someone leaves, what’s left of theirs comes off your next bill."
-          : "When someone the salon pays for joins or leaves, your next bill makes up the difference."}
+          ? "When you add a seat, you pay for the rest of its year right away. When you give one up, what’s left of it comes off your next bill."
+          : "When you add or give up a seat, your next bill makes up the difference."}
       </p>
       {/* A checkout that's open is for the period it was opened with. */}
       <CheckoutForm

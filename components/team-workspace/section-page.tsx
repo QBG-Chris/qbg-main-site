@@ -8,7 +8,7 @@ import { NeedsPro } from "@/components/team-workspace/needs-pro";
 export type SectionLayoutProps = { children: ReactNode; params: Promise<{ organizationId: string }> };
 
 /**
- * What opens without Pro, so nobody is stuck: leaving the team, turning billing on and closing the
+ * What opens without Teams, so nobody is stuck: leaving the team, turning it on and closing the
  * salon. The database checks the rest as well.
  */
 const ALWAYS_OPEN: SalonSection[] = ["team", "billing", "settings"];

@@ -15,6 +15,8 @@ const idOf = (value: string | { id: string }) => (typeof value === "string" ? va
 const hasEnded = ({ status }: Stripe.Subscription) => status === "canceled" || status === "incomplete_expired";
 const isEnding = (subscription: Stripe.Subscription) =>
   subscription.cancel_at_period_end || Boolean(subscription.cancel_at);
+/** Pro is the only plan someone has themselves. Teams is their salon's: see lib/salon-plans.ts. */
+const isPro = ({ items }: Stripe.Subscription) => planForLookupKey(items.data[0]?.price.lookup_key) === "pro";
 
 /** Their Stripe customer, made the first time they go to pay. */
 export async function personalCustomer(stripe: Stripe, user: { id: string; email?: string }, saved?: string | null) {
@@ -48,8 +50,8 @@ export async function closeCheckouts(stripe: Stripe, customer: string) {
 export async function currentPlan(stripe: Stripe, customer: string) {
   // Stripe leaves out the ones that were canceled.
   const { data } = await stripe.subscriptions.list({ customer, limit: 100 });
-  return data.find(({ status, items }) =>
-    !["canceled", "incomplete", "incomplete_expired"].includes(status) && planForLookupKey(items.data[0]?.price.lookup_key)) ?? null;
+  return data.find((subscription) =>
+    !["canceled", "incomplete", "incomplete_expired"].includes(subscription.status) && isPro(subscription)) ?? null;
 }
 
 /**
@@ -59,11 +61,10 @@ export async function currentPlan(stripe: Stripe, customer: string) {
  */
 export async function savePersonalPlan(stripe: Stripe, subscription: Stripe.Subscription, userId: string | null) {
   const item = subscription.items.data[0];
-  const plan = planForLookupKey(item?.price.lookup_key);
+  const plan = isPro(subscription);
   const fields = {
-    // Someone can move between plans on the billing page. A price that isn't one of
-    // the plans, such as an old one, leaves the plan they have.
-    ...(plan && { tier: plan }),
+    // A price this site doesn't know, such as an old one, leaves the plan they have.
+    ...(plan && { tier: "pro" }),
     status: subscription.status,
     stripe_price_id: item?.price.id ?? null,
     current_period_end: item?.current_period_end ? new Date(item.current_period_end * 1000).toISOString() : null,
@@ -174,12 +175,12 @@ async function refundUnused(stripe: Stripe, subscription: Stripe.Subscription) {
 }
 
 /**
- * Ends someone's own plan today, because their salon pays for them now, and refunds the time they
+ * Ends someone's own plan today, because their salon covers them now, and refunds the time they
  * hadn't used. Returns null when there was nothing left to end.
  */
 export async function endPlanNow(stripe: Stripe, subscriptionId: string) {
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  const name = PLANS[planForLookupKey(subscription.items.data[0]?.price.lookup_key) ?? "pro"].name;
+  const { name } = PLANS.pro;
   if (hasEnded(subscription)) {
     // The database hasn't heard.
     await savePersonalPlan(stripe, subscription, null);
@@ -199,7 +200,7 @@ export async function endPlanNow(stripe: Stripe, subscriptionId: string) {
       await savePersonalPlan(stripe, ending, null);
       await alertTeam(
         "A refund didn’t go through",
-        `A salon pays for the person with Stripe subscription ${subscriptionId} now, but the unused time couldn’t be refunded: ${(error as Error).message} Their plan won’t renew. Refund them in Stripe, or leave it to run out.`,
+        `A salon covers the person with Stripe subscription ${subscriptionId} now, but the unused time couldn’t be refunded: ${(error as Error).message} Their plan won’t renew. Refund them in Stripe, or leave it to run out.`,
       );
       return { name, refunded: null };
     }

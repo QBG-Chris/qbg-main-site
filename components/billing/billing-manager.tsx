@@ -11,9 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { formatRent as formatMoney } from "@/lib/booth-rentals";
-import {
-  countPeople, describeTeam, formatCents, givenCovers, PLANS, priceOf, salonCovers, teamCents, yearlySaving, type PlanOption,
-} from "@/lib/plan";
+import { checkoutPath, describeTeam, formatCents, givenCovers, PLANS, priceOf, salonCovers, teamCents, yearlySaving, type PlanOption } from "@/lib/plan";
 import { formatRole } from "@/lib/utils";
 import { CANCEL_REASONS, teamOf, type BillingOverview, type BillingScope, type PlanChanges } from "@/lib/self-service-billing";
 
@@ -26,17 +24,17 @@ const invoiceStatuses: Record<string, string> = {
   paid: "Paid", open: "Unpaid", void: "Voided", uncollectible: "Written off",
 };
 
-/** Moving between plans, or between months and years. Nothing is charged before its amount has been shown. */
+/** Moving between months and years. Nothing is charged before its amount has been shown. */
 function ChangePlan({ scope, plan, until, people }: {
   scope: BillingScope; plan: PlanChanges; until: number | null;
-  /** How many people a team's plan covers. Null for someone's own. */
+  /** How many bookable people a salon's Teams covers. Null for someone's own plan. */
   people: number | null;
 }) {
   const { current, now, later, scheduled, awaitsPayment } = plan;
   if (awaitsPayment) {
     return (
       <p role="alert" className="text-sm font-medium text-destructive">
-        {people === null ? "Your move to another plan" : "A change to the team’s plan"} is waiting for its payment. Pay the open
+        {people === null ? "A change to your plan" : "A change to the salon’s plan"} is waiting for its payment. Pay the open
         invoice below to finish.
       </p>
     );
@@ -46,12 +44,12 @@ function ChangePlan({ scope, plan, until, people }: {
       <div className="space-y-3">
         <p className="text-sm">
           {people === null
-            ? `You’ll move to BlendIQ ${PLANS[scheduled.plan].name}, paid ${scheduled.every}ly, on ${day(scheduled.on)}.`
+            ? `You pay ${scheduled.every}ly from ${day(scheduled.on)}.`
             : `The salon pays ${scheduled.every}ly from ${day(scheduled.on)}.`}
         </p>
         <ActionForm
           key="stay" action={stayOnPlan.bind(null, scope)} variant="outline"
-          submitLabel={people === null ? "Stay on my plan" : `Keep paying ${current?.every ?? "year"}ly`}
+          submitLabel={`Keep paying ${current?.every ?? "year"}ly`}
         />
       </div>
     );
@@ -66,38 +64,26 @@ function ChangePlan({ scope, plan, until, people }: {
     return cents > 0 ? formatCents(cents) : null;
   }
   const end = until ? day(until) : "the period you’ve paid for ends";
-  /** What a move is called, such as "Upgrade to Pro, paid yearly" or "Pay yearly". */
-  const labelOf = (to: PlanOption, verb: string) =>
-    to.plan === current.plan
-      ? `Pay ${to.every}ly`
-      : `${verb} to ${PLANS[to.plan].name}${to.every === current.every ? "" : `, paid ${to.every}ly`}`;
   return (
     <div className="space-y-3">
       {now.map(({ cents, at, ...to }) => {
-        const saving = to.every === current.every ? null : savingOf(to);
+        const saving = savingOf(to);
         return (
-          <Editor key={`${to.plan}-${to.every}`} label={labelOf(to, "Upgrade")}>
+          <Editor key={to.every} label={`Pay ${to.every}ly`}>
             <ActionForm action={switchPlan.bind(null, scope, to, at)} submitLabel={`Pay ${formatMoney(cents)} and change`}>
-              {to.plan !== current.plan && (
-                <ul className="space-y-1.5 text-sm">
-                  {PLANS[to.plan].features.map((feature) => <li key={feature}>{feature}</li>)}
-                </ul>
-              )}
               <p className="text-sm text-muted-foreground">
-                You pay {formatMoney(cents)} today. That’s {PLANS[to.plan].name}{people !== null && ` for ${countPeople(people)}`} for {to.every === current.every ? "the rest of this period" : `a ${to.every}`},
-                with what’s left of your {name} payment already taken off. Then it’s {totalOf(to)} a {to.every}
-                {saving && `, which saves ${saving} a year over paying monthly`}.
+                You pay {formatMoney(cents)} today. That’s {name} for a {to.every}, with what’s left of your {name} payment already taken off.
+                Then it’s {totalOf(to)} a {to.every}{saving && `, which saves ${saving} a year over paying monthly`}.
               </p>
             </ActionForm>
           </Editor>
         );
       })}
       {later.map((to) => (
-        <Editor key={`${to.plan}-${to.every}`} label={labelOf(to, "Change")}>
-          <ActionForm action={switchPlan.bind(null, scope, to, null)} submitLabel={labelOf(to, "Change")} savedLabel="Scheduled" variant="outline">
+        <Editor key={to.every} label={`Pay ${to.every}ly`}>
+          <ActionForm action={switchPlan.bind(null, scope, to, null)} submitLabel={`Pay ${to.every}ly`} savedLabel="Scheduled" variant="outline">
             <p className="text-sm text-muted-foreground">
               Nothing changes until {end}. Then it’s {totalOf(to)} a {to.every}{people !== null && " for the team you have now"}.
-              {to.plan !== current.plan && " Teams and automatic texts stop then, and everything you’ve saved stays."}
             </p>
           </ActionForm>
         </Editor>
@@ -106,32 +92,32 @@ function ChangePlan({ scope, plan, until, people }: {
   );
 }
 
-/** Ending a plan, or keeping it after all. A team's plan ends for everyone it covers. */
+/** Ending a plan, or keeping it after all. A salon's ends for everyone it covers. */
 function CancelPlan({ scope, name, until, ending, locked }: {
   scope: BillingScope; name: string; until: number | null; ending: boolean;
-  /** The salon pays now, so there's no plan of their own to keep. */
+  /** The salon covers them now, so there's no plan of their own to keep. */
   locked: boolean;
 }) {
   const isTeam = teamOf(scope) !== null;
   if (ending) {
     return locked ? null : (
-      <ActionForm key="keep" action={changePlanCancellation.bind(null, scope, false)} submitLabel={isTeam ? "Keep paying for the team" : "Keep my plan"} />
+      <ActionForm key="keep" action={changePlanCancellation.bind(null, scope, false)} submitLabel={isTeam ? "Keep Teams" : "Keep my plan"} />
     );
   }
   const end = until ? day(until) : "the period you’ve paid for ends";
   return (
-    <Editor label={isTeam ? "Stop paying for the team" : "Cancel plan"}>
+    <Editor label={isTeam ? "Cancel Teams" : "Cancel plan"}>
       <ActionForm
         key="cancel" action={changePlanCancellation.bind(null, scope, true)}
-        submitLabel={isTeam ? "Stop at the end of this period" : "Cancel at the end of this period"} variant="destructive"
+        submitLabel="Cancel at the end of this period" variant="destructive"
       >
         <p className="text-sm text-muted-foreground">
           {isTeam
-            ? `Everyone you pay for keeps Pro until ${end}. Then each person has the plan they pay for themselves, or Free, and the team’s pages close for anyone without Pro. Everything they’ve saved stays.`
+            ? `The salon keeps Teams until ${end}. Then its pages close for everyone, and each person has the plan they pay for themselves, or Free. Everything they’ve saved stays.`
             : `You keep ${name} until ${end}. Then you’re on Free, and everything you’ve saved stays.`}
         </p>
         <label className="block space-y-1.5 text-sm font-medium">
-          <span className="block">Why are you {isTeam ? "stopping" : "canceling"}? (optional)</span>
+          <span className="block">Why are you canceling? (optional)</span>
           <select name="reason" defaultValue="" className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm">
             <option value="">Choose a reason</option>
             {Object.entries(CANCEL_REASONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -149,7 +135,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
   const ended = status === "canceled" || status === "incomplete_expired";
   // The page is made for each visit, so the time it's made is now.
   const grace = graceEndsAt && status === "past_due" && new Date(graceEndsAt) > new Date() ? graceEndsAt : null;
-  const what = team ? "the Pro you pay for" : scope === "blendiq" ? "your plan" : null;
+  const what = team ? "teams" : scope === "blendiq" ? "your plan" : null;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -160,10 +146,10 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
       </div>
       {team && !ended && (
         <p className="text-sm">
-          {team.people > 0 ? `${describeTeam(team.people, team.every, team.percent)}.` : "Nobody’s Pro is paid by the salon right now."}{" "}
+          {describeTeam(team.people, team.every)}.{" "}
           {team.every === "year"
-            ? "When someone joins, you pay for the rest of their year right away. When someone leaves, what’s left of theirs comes off your next bill."
-            : "When someone joins or leaves, your next bill makes up the difference."}
+            ? "When you add a seat, you pay for the rest of its year right away. When you give one up, what’s left of it comes off your next bill."
+            : "When you add or give up a seat, your next bill makes up the difference."}
         </p>
       )}
       {!cash && (status === "past_due" || status === "unpaid") && (
@@ -171,7 +157,7 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
           {owesCash
             ? "You still have unpaid rent from when you paid in cash. Pay it below, or in cash at your salon."
             : `Your last payment didn’t go through. Check your payment method, then pay the open invoice below.${
-                !what ? "" : grace ? ` ${titleCase(what)} stays on until ${day(Date.parse(grace) / 1000)}, so there’s time.` : ` Until then, ${what} is off.`}`}
+                !what ? "" : grace ? ` ${titleCase(what)} stays on until ${day(Date.parse(grace) / 1000)}, so there’s time.` : ` Until then, ${team ? "Teams" : what} is off.`}`}
         </p>
       )}
       {!ended && until && (
@@ -182,20 +168,27 @@ function Plan({ scope, subscription, plan, paidBy }: Pick<BillingOverview, "scop
       {scope === "rent" && !ended && (
         <p className="text-sm text-muted-foreground">Rent follows your signed contract. Contact your salon to change or end it.</p>
       )}
-      {plan && !paidBy && team?.people !== 0 && <ChangePlan scope={scope} plan={plan} until={until} people={team?.people ?? null} />}
+      {plan && !paidBy && <ChangePlan scope={scope} plan={plan} until={until} people={team?.people ?? null} />}
+      {scope === "blendiq" && plan && !ending && !paidBy && (
+        <p className="text-sm text-muted-foreground">
+          Working with others?{" "}
+          <Link href={checkoutPath({ plan: "teams", every: "month" })} className="font-medium text-primary hover:underline">Get Teams for your salon</Link>.
+          It includes you, so this plan ends then, and we refund the time you haven’t used.
+        </p>
+      )}
       {canCancel && (
         <CancelPlan
           scope={scope} name={plan?.current ? `BlendIQ ${PLANS[plan.current.plan].name}` : "your plan"} until={until} ending={ending}
           locked={Boolean(paidBy && !paidBy.endsAt)}
         />
       )}
-      {ownerCancels && <p className="text-sm text-muted-foreground">Only the owner can stop paying for the team.</p>}
+      {ownerCancels && <p className="text-sm text-muted-foreground">Only the owner can cancel Teams.</p>}
     </div>
   );
 }
 
 const planTitle = (scope: BillingScope) =>
-  teamOf(scope) ? "BlendIQ for your team" : scope === "rent" ? "Rent payments" : "Your BlendIQ plan";
+  teamOf(scope) ? "BlendIQ Teams" : scope === "rent" ? "Rent payments" : "Your BlendIQ plan";
 const details = {
   id: "billing-details", title: "Billing details", description: "Shown on your invoices. Receipts go to this email address.",
 };
@@ -216,7 +209,7 @@ export function BillingManager({ billing }: { billing: BillingOverview }) {
           ? <Plan {...{ scope, subscription, plan, paidBy }} />
           : <p className="text-sm text-muted-foreground">{given ? "You aren’t paying for a plan, so nothing will be charged." : "You don’t have an active subscription."}</p>}
         {/* A plan that ended can't be started again, only replaced. */}
-        {scope === "blendiq" && !plan && !salonCovers(paidBy) && !givenCovers(given, "pro") && (
+        {scope === "blendiq" && !plan && !salonCovers(paidBy) && !givenCovers(given) && (
           <Button asChild className="mt-4"><Link href="/blend-iq/compare-plans">Compare plans</Link></Button>
         )}
       </DashboardSection>

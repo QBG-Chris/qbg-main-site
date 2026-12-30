@@ -7,7 +7,7 @@ import { roleLabel } from "@/lib/organization-roles";
 import { countPeople, isPaidPlan, PLANS } from "@/lib/plan";
 import { salonService } from "@/lib/salon/access";
 import { SITE_URL } from "@/lib/seo";
-import { placeLabel, type StoredTerms } from "@/lib/team-terms";
+import { membershipLabel, placeLabel, type StoredTerms } from "@/lib/team-terms";
 
 /**
  * Emails about plans and teams. The shared database writes down who should hear about what, in the
@@ -53,8 +53,8 @@ export function describeEmail({ kind, salon: name, person: who, organization_id:
   const person = safeName(who ?? "") || "Someone";
   const workspace = `/account/organizations/${organization}`;
   const place = details.role ? placeLabel({ ...details, role: details.role }) : "";
-  const pays: [string, string][] = details.billing
-    ? [["BlendIQ Pro", details.billing === "organization" ? "Paid by the salon" : "Paid by them"]] : [];
+  const pays: [string, string][] = details.billing && details.role
+    ? [["Plan", membershipLabel({ ...details, role: details.role })]] : [];
   const everythingStays = "Everything you’ve saved stays where it is.";
   switch (kind) {
     case "payment_failed": {
@@ -69,19 +69,22 @@ export function describeEmail({ kind, salon: name, person: who, organization_id:
     }
     case "gift_ending": {
       const plan = planName(details.tier);
+      const isTeams = details.tier === "teams";
       return {
         art: "salon_plan", subject: `Your free ${plan} ends on ${day(details.ends_at)}`, heading: "Your free plan is ending",
-        body: `You’ve had ${plan} at no cost. It ends on ${day(details.ends_at)}, and then you’re on BlendIQ Free.`,
+        body: `You’ve had ${plan} at no cost. It ends on ${day(details.ends_at)}, and then ${isTeams ? "your salon’s pages close, and everyone it covers is" : "you’re"} on BlendIQ Free.`,
         rows: [["Plan", `${plan}, at no cost`], ["Ends", day(details.ends_at)]],
-        button: "Compare plans", path: "/blend-iq/compare-plans",
-        note: `You won’t be charged unless you choose a plan. ${everythingStays}`,
+        ...(isTeams ? { button: "See your salons", path: "/account" } : { button: "Compare plans", path: "/blend-iq/compare-plans" }),
+        note: isTeams
+          ? `To keep it going, open your salon and turn on Teams under Billing. You won’t be charged unless you do. ${everythingStays}`
+          : `You won’t be charged unless you choose a plan. ${everythingStays}`,
       };
     }
     case "salon_payment_failed":
       return {
         art: "salon_plan", toPayer: true, subject: `${salon}’s BlendIQ payment didn’t go through`, heading: "The salon’s payment needs you",
-        body: `We couldn’t charge ${salon} for its team’s BlendIQ Pro. Everyone keeps Pro until ${day(details.until)}, so there’s time to fix it.`,
-        rows: [["Salon", salon], ["Pro stays on until", day(details.until)]],
+        body: `We couldn’t charge ${salon} for BlendIQ Teams. It stays on until ${day(details.until)}, so there’s time to fix it.`,
+        rows: [["Salon", salon], ["Teams stays on until", day(details.until)]],
         button: "Fix the payment", path: `${workspace}/billing`,
         note: "Update the salon’s card, then pay the open invoice. Its owner and managers can do that.",
       };
@@ -99,15 +102,15 @@ export function describeEmail({ kind, salon: name, person: who, organization_id:
       if (details.ends_at) {
         return {
           art: "salon_plan", subject: `${salon} is stopping its BlendIQ payments`, heading: "Your Pro is ending",
-          body: `${salon} has paid for your BlendIQ Pro until ${day(details.ends_at)}. After that you’re on Free, unless you choose a plan of your own.`,
+          body: `${salon} has BlendIQ Teams until ${day(details.ends_at)}, and your Pro is part of it. After that you’re on Free, unless you choose a plan of your own.`,
           rows: [["Paid by", salon], ["Ends", day(details.ends_at)]],
           button: "Choose a plan", path: "/blend-iq/compare-plans", note: `You’re still on the team. ${everythingStays}`,
         };
       }
       return details.is_owner ? {
         art: "salon_plan", subject: `${salon}’s BlendIQ plan has ended`, heading: "The salon’s plan has ended",
-        body: `Its last payments didn’t go through, so ${salon} doesn’t pay for its team’s BlendIQ Pro any more. You can start again whenever you’re ready.`,
-        button: "Turn on billing", path: `${workspace}/billing`, note: "Everything your team has saved stays where it is.",
+        body: `Its last payments didn’t go through, so ${salon} doesn’t have BlendIQ Teams any more. You can start again whenever you’re ready.`,
+        button: "Turn on Teams", path: `${workspace}/billing`, note: "Everything your team has saved stays where it is.",
       } : {
         art: "salon_plan", subject: "Your BlendIQ Pro has ended", heading: "Your Pro has ended",
         body: `${salon} doesn’t pay for your BlendIQ Pro any more, so you’re on Free unless you have a plan of your own.`,
@@ -145,7 +148,7 @@ export function describeEmail({ kind, salon: name, person: who, organization_id:
     case "left":
       return {
         art: "team_role", subject: `${person} left ${salon}`, heading: `${person} left the team`,
-        body: `${person} isn’t on ${salon}’s team any more.${details.had_seat ? " If the salon’s billing is on, it no longer pays for them, and its bill goes down." : ""}`,
+        body: `${person} isn’t on ${salon}’s team any more.${details.had_seat ? " Their seat is free again. If it was an extra one, the salon’s bill goes down." : ""}`,
         button: "See your team", path: workspace, note: "You get this because you own the salon.",
       };
     case "removed":
@@ -153,7 +156,7 @@ export function describeEmail({ kind, salon: name, person: who, organization_id:
         art: "team_role", subject: `You’re no longer on ${salon}’s team`, heading: "You’re off the team",
         body: `${salon} took you off its team on BlendIQ. You keep your account and your own book.${
           details.keeps_clients ? " The salon keeps the clients you saw there, with those visits." : ""}${
-          details.had_seat ? " If it paid for your Pro, that has ended." : ""}`,
+          details.had_seat ? " Your seat there, and the Pro that came with it, has ended." : ""}`,
         button: "See your plan", path: "/account/billing",
         note: details.had_seat ? "You can choose a plan of your own at any time." : "If you pay for a plan yourself, it stays yours.",
       };

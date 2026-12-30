@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
-import { describeGiven, givenCovers, isBillingPeriod, isPaidPlan, salonCovers } from "@/lib/plan";
+import { describeGiven, givenCovers, isBillingPeriod, salonCovers } from "@/lib/plan";
 import { planPrice } from "@/lib/plan-prices";
 import { getBillingAccount } from "@/lib/billing";
 import { closeCheckouts, currentPlan, personalCustomer, savePersonalPlan } from "@/lib/personal-plan";
@@ -30,17 +30,18 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => null);
     const plan = body?.plan;
     const every = body?.every ?? "month";
-    if (!isPaidPlan(plan) || !isBillingPeriod(every)) {
+    // Teams is bought for a salon, under its own Billing.
+    if (plan !== "pro" || !isBillingPeriod(every)) {
       return NextResponse.json({ error: "Invalid subscription plan." }, { status: 400 });
     }
     if (account.hasSubscription) return alreadySubscribed();
     if (salonCovers(account.paidBy)) {
       return NextResponse.json(
-        { error: `${account.paidBy!.name} already pays for your BlendIQ Pro.` },
+        { error: `${account.paidBy!.name} already covers your BlendIQ.` },
         { status: 409 },
       );
     }
-    if (account.given && givenCovers(account.given, plan)) {
+    if (account.given && givenCovers(account.given)) {
       return NextResponse.json({ error: `${describeGiven(account.given)} There’s nothing to buy.` }, { status: 409 });
     }
     // Without the browser key the payment form cannot load, so don't open a session.

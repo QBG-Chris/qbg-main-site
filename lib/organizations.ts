@@ -82,7 +82,9 @@ export type MyPlace = StoredTerms & {
   shares_book: boolean;
   /** Whether clients they see are the salon's as well. */
   keeps_clients?: boolean;
-  /** Whether they have Pro, which opens the team's pages. */
+  /** Whether the salon has Teams, paid for or given to its owner. */
+  has_teams?: boolean;
+  /** Whether the team's pages are open to them. Someone who takes clients also needs their Pro to have started. */
   is_covered?: boolean;
   logo_path?: string | null;
   brand_color?: string | null;
@@ -110,7 +112,7 @@ export type OrganizationMember = StoredTerms & {
   name: string;
   email: string | null;
   role: OrganizationRole;
-  /** Whether their Pro has started. */
+  /** Whether their Pro has started. Null for someone who doesn't need one. */
   has_membership?: boolean | null;
   keeps_clients?: boolean;
   shares_book?: boolean;
@@ -145,31 +147,32 @@ export async function getOrganizationPeople(organizationId: OrganizationId): Pro
   return data;
 }
 
-/** Who pays for the team's BlendIQ. `needs_payment` and what it costs are only told to the people who run it. */
+/** The salon's Teams. `needs_payment` and what it costs are only told to the people who run it. */
 export type TeamPlan = {
+  /** Whether it's on, paid for or not. */
   salon_pays: boolean;
+  /** Nobody pays for it: it was given to the owner. */
+  is_given?: boolean;
   ends_at: string | null;
   needs_payment: boolean;
-  /** Until when Pro stays on although the last payment failed. Null once it's off. */
+  /** Until when it stays on although the last payment failed. Null once it's off. */
   grace_ends_at?: string | null;
   /** People the salon's card couldn't be charged for, and until when they have Pro anyway. */
   unpaid_people?: number;
   unpaid_until?: string | null;
   people: number;
-  /** Whether the salon pays for the person asking. */
+  /** Whether the person asking uses one of its seats. */
   covers_me?: boolean;
-  /** How many people it pays for, or will once its billing is on. */
+  /** How many bookable people it covers with its owner, or will once it's on. */
   seats?: number;
+  /** Accounts that don't take clients, with the ones that have been offered. */
+  free_accounts?: number;
   every?: BillingPeriod;
-  discount_percent?: number;
-  /** What they cost each month or year, with the discount taken off. */
+  /** What all of it costs each month or year. */
   cents?: number;
   /** What open invitations would add to that. */
   invited_cents?: number;
 };
-/** Whether the salon's billing is on, and stays on. */
-export const isPaying = (plan: TeamPlan | null) => Boolean(plan?.salon_pays && !plan.ends_at);
-
 /** Null when it can't be loaded, so that the page never says someone else pays when it doesn't know. */
 export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamPlan | null> {
   const supabase = await createClient();
@@ -182,7 +185,6 @@ export async function getTeamPlan(organizationId: OrganizationId): Promise<TeamP
 export type MyInvitation = StoredTerms & {
   /** Whether they have a Pro of their own already. */
   has_plan?: boolean;
-  salon_is_paying?: boolean;
   invitation_id: string;
   organization_id: string;
   name: string | null;

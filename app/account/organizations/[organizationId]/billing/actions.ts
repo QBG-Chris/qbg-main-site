@@ -13,8 +13,8 @@ export async function startTeamPlan(organizationId: string, every: BillingPeriod
     // Without the browser key the payment form can't load, so don't open a checkout.
     if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) throw new Error("Stripe is not configured.");
     const checkout = await openSalonCheckout(organizationId, user, every);
-    if (checkout === "paying") return { error: "The salon already pays for its team. Refresh this page to see its plan." };
-    if (checkout === "nobody") return { error: "The salon isn’t paying for anyone yet. Choose who it pays for first." };
+    if (checkout === "paying") return { error: "The salon already has Teams. Refresh this page to see its plan." };
+    if (checkout === "given") return { error: "The salon already has Teams at no cost, so there’s nothing to buy." };
     return checkout;
   } catch (error) {
     console.error("Couldn’t open a team’s checkout.", error);
@@ -32,5 +32,5 @@ export async function finishTeamPlan(organizationId: string, sessionId: string):
     return { error: "Not finished." };
   }
   revalidatePath(organizationPath(organizationId), "layout");
-  return { success: "The salon’s billing is on. Everyone it pays for has Pro now." };
+  return { success: "Teams is on. You can invite your team now." };
 }
