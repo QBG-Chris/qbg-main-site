@@ -141,9 +141,13 @@ export type Commission = {
   rate: { service_percent: number; retail_percent: number; starts_on: string } | null;
 };
 
+/** `two_weeks` only comes from contracts, as rent kept by hand is weekly or monthly. */
 export type RentAccount = {
   user_id: string; member_id: string | null; name: string;
-  terms: { amount_cents: number; every: "week" | "month"; starts_on: string } | null;
+  /** Whether it comes from a contract on this site, so it's changed and paid there. */
+  from_contract?: boolean;
+  has_left?: boolean;
+  terms: { amount_cents: number; every: "week" | "two_weeks" | "month"; starts_on: string } | null;
   charges: { due_on: string; amount_cents: number; paid_on: string | null; method: string | null }[];
 };
 export const RENT_METHODS = ["Cash", "Check", "Card", "Payment app", "Transfer"] as const;

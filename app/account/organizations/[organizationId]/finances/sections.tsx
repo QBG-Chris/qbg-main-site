@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { ActionForm } from "@/components/business-dashboard/action-form";
 import { DashboardSection, RecordStatus } from "@/components/business-dashboard/dashboard-ui";
 import { Editor, Field, selectClass } from "@/components/business-dashboard/record-fields";
@@ -6,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { formatRentalDate, salonToday } from "@/lib/booth-rentals";
 import { formatCents } from "@/lib/plan";
 import { RENT_METHODS, type Commission, type PersonSales, type RentAccount } from "@/lib/salon-data";
+import { PORTAL_PATH } from "@/lib/salon/access";
+import { personPath } from "@/lib/team-people";
 import { recordRent, saveCommission, saveRent, undoRent } from "../../salon-actions";
 
 const row = "space-y-3 py-4 first:pt-0 last:pb-0";
@@ -38,9 +42,13 @@ export function SalesSection({ sales }: { sales: PersonSales[] }) {
   );
 }
 
-type Access = { organizationId: string; manages: boolean; isOwner: boolean };
+type Access = {
+  organizationId: string; manages: boolean; isOwner: boolean;
+  /** Whether it's on the page of the one person it's about, which has their name already. */
+  isAlone?: boolean;
+};
 
-export function CommissionSection({ people, organizationId, manages, isOwner }: Access & { people: Commission[] }) {
+export function CommissionSection({ people, organizationId, manages, isOwner, isAlone }: Access & { people: Commission[] }) {
   return (
     <DashboardSection
       id="commission" title={manages ? "Commission" : "Your commission"}
@@ -52,22 +60,23 @@ export function CommissionSection({ people, organizationId, manages, isOwner }: 
             <li key={person.user_id} className={row}>
               <div className={rowHeader}>
                 <div className="min-w-0 wrap-anywhere">
-                  <h3 className="font-semibold">{person.name}</h3>
+                  {!isAlone && <h3 className="font-semibold">{person.name}</h3>}
                   <p className="text-muted-foreground">
+                    {/* Their own page has the totals already. */}
                     {[
                       !person.member_id && "Left the team",
                       person.rate ? `${quantity(person.rate.service_percent)}% of services, ${quantity(person.rate.retail_percent)}% of retail` : "No rate yet",
-                      `${dollars(person.services)} services`, `${dollars(person.retail)} retail`,
+                      !isAlone && `${dollars(person.services)} services`, !isAlone && `${dollars(person.retail)} retail`,
                     ].filter(Boolean).join(" · ")}
                   </p>
                   {person.unrated > 0 && (
                     <p className="font-medium text-destructive">{dollars(person.unrated)} was on days without a rate, so it isn’t counted.</p>
                   )}
                 </div>
-                <p className="font-semibold tabular-nums">{dollars(person.service_share + person.retail_share)}</p>
+                {!isAlone && <p className="font-semibold tabular-nums">{dollars(person.service_share + person.retail_share)}</p>}
               </div>
               {isOwner && person.member_id && (
-                <Editor label={`${person.rate ? "Change" : "Set"} ${person.name}’s rate`}>
+                <Editor label={`${person.rate ? "Change" : "Set"} ${isAlone ? "their" : `${person.name}’s`} rate`}>
                   <ActionForm action={saveCommission.bind(null, organizationId, person.member_id)} submitLabel="Save rate">
                     <div className="grid gap-4 sm:grid-cols-3">
                       <Field label="Share of services (%)"><Input name="service" inputMode="decimal" defaultValue={person.rate?.service_percent} required /></Field>
@@ -86,7 +95,7 @@ export function CommissionSection({ people, organizationId, manages, isOwner }: 
   );
 }
 
-export function RentSection({ accounts, organizationId, manages, isOwner }: Access & { accounts: RentAccount[] }) {
+export function RentSection({ accounts, organizationId, manages, isOwner, isAlone }: Access & { accounts: RentAccount[] }) {
   const today = salonToday();
   return (
     <DashboardSection
@@ -103,7 +112,7 @@ export function RentSection({ accounts, organizationId, manages, isOwner }: Acce
               <li key={userId} className={row}>
                 <div className={rowHeader}>
                   <div className="min-w-0 wrap-anywhere">
-                    <h3 className="font-semibold">{name}</h3>
+                    {!isAlone && <h3 className="font-semibold">{name}</h3>}
                     <p className="text-muted-foreground">
                       {[
                         !memberId && "Left the team",
@@ -145,7 +154,7 @@ export function RentSection({ accounts, organizationId, manages, isOwner }: Acce
                   </ul>
                 )}
                 {isOwner && memberId && (
-                  <Editor label={`${terms ? "Change" : "Set"} ${name}’s rent`}>
+                  <Editor label={`${terms ? "Change" : "Set"} ${isAlone ? "their" : `${name}’s`} rent`}>
                     <ActionForm action={saveRent.bind(null, organizationId, memberId)} submitLabel="Save rent">
                       <div className="grid gap-4 sm:grid-cols-3">
                         <Field label="Rent (USD)"><Input name="amount" inputMode="decimal" defaultValue={terms ? (terms.amount_cents / 100).toFixed(2) : ""} required /></Field>
@@ -166,6 +175,57 @@ export function RentSection({ accounts, organizationId, manages, isOwner }: Acce
           })}
         </ul>
       ) : <p className="text-sm text-muted-foreground">No booth renters yet. Invite someone as a booth renter under Team.</p>}
+    </DashboardSection>
+  );
+}
+
+const EVERY = { week: "every week", two_weeks: "every 2 weeks", month: "every month" } as const;
+
+/** Rent that comes from contracts on this site. Each renter's own page has the contract, and is where cash is recorded. */
+export function ContractRentSection({ accounts, organizationId, isOwner }: Pick<Access, "organizationId" | "isOwner"> & { accounts: RentAccount[] }) {
+  const today = salonToday();
+  return (
+    <DashboardSection
+      id="rent" title={isOwner ? "Booth rent" : "Your booth rent"}
+      description={isOwner ? "From each renter’s signed contract. Open someone to change it or record cash." : "From the contract you signed. You pay it in the salon portal."}
+    >
+      {accounts.length ? (
+        <ul className="-my-4 divide-y divide-border text-sm">
+          {accounts.map(({ user_id: userId, name, has_left: hasLeft, terms, charges }) => {
+            const unpaid = charges.filter(({ paid_on }) => !paid_on);
+            const owed = unpaid.reduce((sum, { amount_cents }) => sum + amount_cents, 0);
+            const isLate = unpaid.some(({ due_on }) => due_on < today);
+            const lastPaid = charges.find(({ paid_on }) => paid_on);
+            return (
+              <li key={userId}>
+                <Link
+                  href={isOwner ? personPath(organizationId, userId) : PORTAL_PATH}
+                  className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-4 transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+                    <span className="min-w-0 wrap-anywhere text-muted-foreground">
+                      <span className="block font-semibold text-foreground">{isOwner ? name : "Salon portal"}</span>
+                      <span className="block">
+                        {[
+                          hasLeft && "Left the team",
+                          !terms ? "No signed contract" : terms.amount_cents === 0 ? "Contract has ended"
+                            : `${formatCents(terms.amount_cents)} ${EVERY[terms.every]} from ${formatRentalDate(terms.starts_on)}`,
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                      {lastPaid?.paid_on && <span className="block">Last paid {formatRentalDate(lastPaid.paid_on)}{lastPaid.method && ` · ${lastPaid.method}`}</span>}
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 font-semibold tabular-nums">
+                      {isLate && <RecordStatus status="Overdue" />}
+                      {owed ? `${formatCents(owed)} due` : "Nothing due"}
+                    </span>
+                  </span>
+                  <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="text-sm text-muted-foreground">No booth renters yet. Add someone as a booth renter under Team.</p>}
     </DashboardSection>
   );
 }

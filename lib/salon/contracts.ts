@@ -59,3 +59,11 @@ export async function contractPdf(renterId: string, contractId: string) {
   if (error || !contract) return null;
   return (await service.storage.from(CONTRACT_BUCKET).download(`${renterId}/${contract.id}.pdf`)).data;
 }
+
+/** Whether someone has signed a contract that hasn't ended, also one that starts later. BlendIQ's `contract_rent` migration asks the same. */
+export async function hasRunningContract(renterId: string) {
+  const { data, error } = await salonService().from("booth_rental_contracts").select("id")
+    .eq("renter_id", renterId).eq("status", "signed").or(`ends_on.is.null,ends_on.gte.${salonToday()}`).limit(1);
+  if (error) throw new Error("Unable to check for a running contract.", { cause: error });
+  return data.length > 0;
+}

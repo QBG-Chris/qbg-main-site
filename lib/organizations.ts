@@ -132,7 +132,7 @@ export type OrganizationPeople = {
 };
 
 /** The role a member was offered and hasn't accepted yet, which is an invitation to their own address. */
-export function offerTo({ email }: OrganizationMember, invitations: OrganizationInvitation[]) {
+export function offerTo({ email }: Pick<OrganizationMember, "email">, invitations: OrganizationInvitation[]) {
   const address = email?.trim().toLowerCase();
   return invitations.find((invitation) => invitation.email === address);
 }

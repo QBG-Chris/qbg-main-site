@@ -4,11 +4,20 @@ import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import createClient from "@/app/supabase/server";
 import type { FormResult } from "@/lib/form-result";
+import { invitationPath, type MyInvitation } from "@/lib/organizations";
 import { PORTAL_PATH, salonService } from "@/lib/salon/access";
 import { setupHash } from "@/lib/salon/invitations";
 import { passwordError, passwordGuidance } from "@/lib/salon/password";
 
 const invalid = { error: "This link has expired or has already been used. Ask your salon admin to resend it." };
+
+/** The salon's BlendIQ invitation, when it sent one along with the portal login. Otherwise the portal. */
+async function firstPage(client: Awaited<ReturnType<typeof createClient>>, organizationId: string) {
+  const { data, error } = await client.rpc("team_overview");
+  if (error) console.error("Unable to look for a BlendIQ invitation after setup.", error);
+  const invitation = (data?.invitations as MyInvitation[] | undefined)?.find(({ organization_id: id }) => id === organizationId);
+  return invitation ? invitationPath(invitation.invitation_id) : PORTAL_PATH;
+}
 
 export async function finishSetup(_: FormResult, form: FormData): Promise<FormResult> {
   const token = form.get("token");
@@ -67,5 +76,5 @@ export async function finishSetup(_: FormResult, form: FormData): Promise<FormRe
     const login = await client.auth.signInWithPassword(credentials);
     if (login.error || login.data.user?.id !== account.user_id) redirect(`/sign-in?next=${PORTAL_PATH}`);
   }
-  redirect(PORTAL_PATH);
+  redirect(await firstPage(client, organizationId));
 }

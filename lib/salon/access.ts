@@ -6,11 +6,12 @@ import createServerClient from "@/app/supabase/server";
 import { requireUser } from "@/lib/auth";
 import { getBusinessDashboardContext } from "@/lib/business-dashboard";
 
-export const ROSTER_PATH = "/account/dashboard/salon";
 export const PORTAL_PATH = "/account/salon";
 
 export type SalonAccount = {
   id: string;
+  /** The same sign-in as in BlendIQ. */
+  user_id: string;
   first_name: string;
   last_name: string;
   email: string;
@@ -23,7 +24,7 @@ export type SalonAccount = {
   setup_expires_at: string | null;
 };
 
-const fields = "id,first_name,last_name,email,phone,role,location_id,renter_id,status,delivery,setup_expires_at";
+const fields = "id,user_id,first_name,last_name,email,phone,role,location_id,renter_id,status,delivery,setup_expires_at";
 
 export function salonService() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -38,24 +39,30 @@ export function managesSalon(role: string) {
   return role === "owner" || role === "admin";
 }
 
-export async function requireSalonManager() {
-  const context = await getBusinessDashboardContext(ROSTER_PATH);
+export async function requireSalonManager(returnTo?: string) {
+  const context = await getBusinessDashboardContext(returnTo);
   if (!managesSalon(context.membership.role)) notFound();
   return context;
 }
 
-export async function getSalonRoster() {
-  const { supabase, membership, organizationId } = await requireSalonManager();
-  const [accounts, locations] = await Promise.all([
-    supabase.from("salon_accounts").select(fields).eq("organization_id", organizationId)
-      .order("created_at", { ascending: false }).returns<SalonAccount[]>(),
-    // Admins can choose a salon without access to the owner's financial reports.
-    salonService().from("business_locations").select("id,name")
-      .eq("organization_id", organizationId).eq("kind", "salon").order("name")
-      .returns<{ id: string; name: string }[]>(),
-  ]);
-  if (accounts.error || locations.error) throw new Error("Unable to load the salon roster.", { cause: accounts.error ?? locations.error });
-  return { accounts: accounts.data, locations: locations.data, owner: membership.role === "owner" };
+/** Every salon portal login. Row-level security only answers owners and managers. */
+export async function getPortalAccounts(organizationId: string) {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase.from("salon_accounts").select(fields)
+    .eq("organization_id", organizationId).returns<SalonAccount[]>();
+  if (error) throw new Error("Unable to load the salon’s portal logins.", { cause: error });
+  return data;
+}
+
+export type SalonLocation = { id: string; name: string };
+
+/** Where booths are rented. Managers choose one without seeing the owner's rent reports, so check access first. */
+export async function getSalonLocations(organizationId: string) {
+  const { data, error } = await salonService().from("business_locations").select("id,name")
+    .eq("organization_id", organizationId).eq("kind", "salon").order("name")
+    .returns<SalonLocation[]>();
+  if (error) throw new Error("Unable to load the salon’s locations.", { cause: error });
+  return data;
 }
 
 /** Memoized for the current request, so a layout and its page share one lookup. */

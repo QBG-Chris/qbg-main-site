@@ -9,9 +9,13 @@ import {
 export const selectClass =
   "h-11 w-full rounded-lg border border-input bg-background px-3 text-base shadow-xs focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/20 sm:text-sm";
 
-export function Editor({ label, children }: { label: string; children: React.ReactNode }) {
+export function Editor({ label, children, open }: {
+  label: string; children: React.ReactNode;
+  /** Whether it's already open when the page loads. */
+  open?: boolean;
+}) {
   return (
-    <details className="rounded-xl border border-border bg-background/70 p-3.5 sm:px-4">
+    <details open={open} className="rounded-xl border border-border bg-background/70 p-3.5 sm:px-4">
       <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">{label}</summary>
       <div className="mt-4">{children}</div>
     </details>
@@ -53,16 +57,25 @@ export function LocationFields({ location }: { location?: BusinessLocation }) {
   );
 }
 
-export function RenterFields({ renter }: { renter?: BoothRenter }) {
+/** What the salon keeps about a booth. `name` is only for someone who isn't on BlendIQ, where people choose their own. */
+export function BoothFields({ booth, phone, name }: {
+  booth: Pick<BoothRenter, "booth" | "status" | "notes">;
+  phone: string | null;
+  name?: { first: string; last: string };
+}) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Full name"><Input name="name" maxLength={120} defaultValue={renter?.name} required /></Field>
-      <Field label="Booth or station"><Input name="booth" maxLength={60} defaultValue={renter?.booth ?? ""} /></Field>
-      <Field label="Email"><Input type="email" name="email" maxLength={254} defaultValue={renter?.email ?? ""} /></Field>
-      <Field label="Phone"><Input type="tel" name="phone" maxLength={40} defaultValue={renter?.phone ?? ""} /></Field>
-      <Field label="Renter status"><Choices name="status" options={RENTER_STATUSES} value={renter?.status ?? "active"} /></Field>
+      {name && (
+        <>
+          <Field label="First name"><Input name="first_name" maxLength={60} defaultValue={name.first} autoComplete="off" required /></Field>
+          <Field label="Last name"><Input name="last_name" maxLength={60} defaultValue={name.last} autoComplete="off" required /></Field>
+        </>
+      )}
+      <Field label="Booth or station"><Input name="booth" maxLength={60} defaultValue={booth.booth ?? ""} /></Field>
+      <Field label="Phone"><Input type="tel" name="phone" maxLength={40} defaultValue={phone ?? ""} autoComplete="off" /></Field>
+      <Field label="Renter status"><Choices name="status" options={RENTER_STATUSES} value={booth.status} /></Field>
       <div className="sm:col-span-2">
-        <Field label="Notes"><Textarea name="notes" rows={3} maxLength={2000} defaultValue={renter?.notes ?? ""} /></Field>
+        <Field label="Notes (only you see these)"><Textarea name="notes" rows={3} maxLength={2000} defaultValue={booth.notes ?? ""} /></Field>
       </div>
     </div>
   );

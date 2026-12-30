@@ -34,7 +34,7 @@ export default function SalonSetupPage() {
         </CardHeader>
         <CardContent>
           {link ? (
-            <ActionForm key={link.token} action={finishSetup} submitLabel="Continue to salon portal">
+            <ActionForm key={link.token} action={finishSetup} submitLabel="Continue">
               <input type="hidden" name="token" value={link.token} />
               <p className="text-sm text-muted-foreground">
                 {link.existing ? "Use the password for your existing QBG account." : passwordGuidance}
@@ -52,7 +52,7 @@ export default function SalonSetupPage() {
               )}
             </ActionForm>
           ) : (
-            <p>Open the most recent link in your invitation email or ask your salon admin to resend it.</p>
+            <p>Open the most recent link in your invitation email or ask your salon to resend it.</p>
           )}
         </CardContent>
       </Card>

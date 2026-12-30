@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Banknote, CalendarDays, ChartColumn, ChevronDown, CircleUserRound, ContactRound, CreditCard, LayoutDashboard, MapPin,
-  MessageSquareText, Package, PanelLeft, Scissors, Settings, Sparkles, Store, UserRoundPlus, UsersRound, X,
+  MessageSquareText, Package, PanelLeft, Scissors, Settings, Sparkles, Store, UsersRound, X,
   type LucideIcon,
 } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -20,7 +20,6 @@ const icons: Record<AccountMenuLink["icon"], LucideIcon> = {
   overview: LayoutDashboard,
   locations: MapPin,
   team: UsersRound,
-  onboarding: UserRoundPlus,
   calendar: CalendarDays,
   clients: ContactRound,
   services: Scissors,
@@ -33,7 +32,7 @@ const icons: Record<AccountMenuLink["icon"], LucideIcon> = {
   rent: Banknote,
 };
 
-/** The page itself, or the closest one above it. A renter's page belongs to Locations. */
+/** The page itself, or the closest one above it. Someone's own page belongs to Team. */
 function findCurrent(groups: AccountMenuGroup[], pathname: string) {
   return groups
     .flatMap(({ links }) => links)

@@ -4,8 +4,6 @@ import { DashboardSection, EmptyState, RecordStatus, RentMetrics } from "@/compo
 import { Button } from "@/components/ui/button";
 import { LoadingStatus, Skeleton } from "@/components/ui/skeleton";
 import { formatRent, type BoothRenter, type BusinessLocation } from "@/lib/booth-rentals";
-import { renterPath } from "@/lib/business-locations";
-import { ROSTER_PATH } from "@/lib/salon/access";
 import { cn, formatRole } from "@/lib/utils";
 
 const row =
@@ -13,10 +11,13 @@ const row =
 const balance = "col-start-1 flex flex-wrap items-center gap-2 sm:col-start-2";
 const arrow = "col-start-2 row-start-1 mt-1 size-4 shrink-0 sm:col-start-3 sm:mt-0";
 
-function RenterRow({ locationId, renter }: { locationId: string; renter: BoothRenter }) {
+/** `href` is the renter's own page, under Team. */
+export type LocationRenter = BoothRenter & { href: string };
+
+function RenterRow({ renter }: { renter: LocationRenter }) {
   return (
     <li>
-      <Link href={renterPath(locationId, renter.id)}
+      <Link href={renter.href}
         className={cn(row, "transition-colors focus-visible:outline-2 focus-visible:outline-ring hover:bg-accent/60")}>
         <span>
           <span className="block wrap-anywhere font-semibold">{renter.name}</span>
@@ -54,11 +55,11 @@ function RenterPlaceholder() {
   );
 }
 
-/** Holds the section's shape until the location and its renters load. */
-export function BoothRenters({ location, renters }: { location?: BusinessLocation; renters?: BoothRenter[] }) {
-  const onboard = (
+/** Holds the section's shape until the location and its renters load. `teamHref` is where they're added. */
+export function BoothRenters({ location, renters, teamHref = "/account" }: { location?: BusinessLocation; renters?: LocationRenter[]; teamHref?: string }) {
+  const add = (
     <Button asChild>
-      <Link href={location ? `${ROSTER_PATH}?location=${location.id}` : ROSTER_PATH}>Onboard a booth renter</Link>
+      <Link href={location ? `${teamHref}?rents=${location.id}` : teamHref}>Add a booth renter</Link>
     </Button>
   );
   return (
@@ -69,17 +70,17 @@ export function BoothRenters({ location, renters }: { location?: BusinessLocatio
         <RentMetrics totals={location} />
       </section>
       <DashboardSection id="booth-renters" title="Booth renters"
-        description="Open a renter to review their contract and rent payments.">
+        description="Open someone for their contract, rent and place on the team.">
         {renters?.length === 0 ? (
-          <EmptyState Icon={UserRoundPlus} title="No booth renters yet" action={onboard}>
+          <EmptyState Icon={UserRoundPlus} title="No booth renters yet" action={add}>
             Each renter appears here with their booth, status and balance.
           </EmptyState>
         ) : (
           <>
-            {onboard}
+            {add}
             <ul className="mt-4 divide-y divide-border">
-              {location && renters
-                ? renters.map((renter) => <RenterRow key={renter.id} locationId={location.id} renter={renter} />)
+              {renters
+                ? renters.map((renter) => <RenterRow key={renter.id} renter={renter} />)
                 : [1, 2, 3].map((placeholder) => <RenterPlaceholder key={placeholder} />)}
             </ul>
           </>
