@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { BillingManager } from "@/components/billing/billing-manager";
 import { ActionForm } from "@/components/business-dashboard/action-form";
-import { getOrganizationPeople, getTeamPlan, isPaying, requireOrganizationManager } from "@/lib/organizations";
+import { getOrganizationPeople, getTeamPlan, requireOrganizationManager } from "@/lib/organizations";
 import { isBilled, salonPlanState } from "@/lib/salon-plans";
 import { getBillingOverview } from "@/lib/self-service-billing";
 import { describeUnpaid } from "@/lib/plan";
-import { hasSeat } from "@/lib/team-terms";
 import { retryUnpaid } from "../../actions";
 import { Memberships } from "./memberships";
 import { PayForTeam } from "./pay-for-team";
@@ -17,7 +16,7 @@ export default async function TeamBillingPage({ params, searchParams }: {
 }) {
   const [{ organizationId }, { new: isNew }] = await Promise.all([params, searchParams]);
   const { user, membership } = await requireOrganizationManager(organizationId);
-  // Who the salon pays for can still be changed while Stripe can't be reached.
+  // Who uses a seat can still be changed while Stripe can't be reached.
   const billing = getBillingOverview(`team-${organizationId}`).catch((error) => {
     console.error("Unable to load a team’s card and invoices.", error);
     return undefined;
@@ -36,11 +35,7 @@ export default async function TeamBillingPage({ params, searchParams }: {
   return (
     <div className="mt-7 max-w-3xl space-y-6">
       {!isBilled(state.plan) && (
-        <PayForTeam
-          organizationId={organizationId} people={state.people} isNew={isNew !== undefined}
-          // Turning it on pays for people from before there were terms as well.
-          names={people.members.filter((member) => hasSeat(member, true)).map(({ name }) => name)}
-        />
+        <PayForTeam organizationId={organizationId} people={state.people} given={state.given ?? null} isNew={isNew !== undefined} />
       )}
       {/* While an invoice for them is open, paying that is what's asked for below. */}
       {!!plan?.unpaid_people && !payments?.plan?.awaitsPayment && (
@@ -50,7 +45,7 @@ export default async function TeamBillingPage({ params, searchParams }: {
         </section>
       )}
       <Memberships
-        members={people.members} organizationId={organizationId} plan={plan ?? null} paying={isPaying(plan ?? null)}
+        members={people.members} organizationId={organizationId} plan={plan ?? null}
         viewer={{ userId: user.id, role: membership.role }}
       />
       {/* Once they've paid before, their invoices stay here. */}

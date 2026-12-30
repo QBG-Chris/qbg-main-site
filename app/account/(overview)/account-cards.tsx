@@ -35,7 +35,7 @@ function RowLink({ href, title, detail, badge }: { href: string; title: string; 
 function planSummary(billing: Billing | undefined) {
   if (billing === undefined) return <Skeleton className="w-64" />;
   if (!billing) return "Temporarily unavailable. Please try again later.";
-  if (billing.paidBy) return `${billing.paidBy.name} pays for your BlendIQ Pro.`;
+  if (billing.paidBy) return `${billing.paidBy.name} covers your BlendIQ, with everything in Pro.`;
   if (billing.given) return describeGiven(billing.given);
   // Someone who only looked at checkout has a customer, and no subscription.
   return billing.subscriptionId ? "Change your plan or card, and see your invoices." : "You’re on BlendIQ Free.";

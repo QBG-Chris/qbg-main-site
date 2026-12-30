@@ -30,7 +30,7 @@ export type RentingSalon = {
   /** Where to start from, when the form was opened to add a renter there. */
   locationId?: string;
   startsRenting?: boolean;
-  /** Without Pro, the salon can still add people who only rent a booth. */
+  /** Without Teams, the salon can still add people who only rent a booth. */
   onlyRents?: boolean;
 };
 

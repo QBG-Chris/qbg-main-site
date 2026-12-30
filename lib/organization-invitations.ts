@@ -4,19 +4,22 @@ import { emailHtml } from "@/lib/email-design";
 import { safeName, sendEmail } from "@/lib/mail";
 import { roleLabel } from "@/lib/organization-roles";
 import { invitationPath, type OrganizationInvitation } from "@/lib/organizations";
-import { EMPLOYMENT, termsOf } from "@/lib/team-terms";
+import { EMPLOYMENT, termsOf, type TeamTerms } from "@/lib/team-terms";
 import { SITE_URL } from "@/lib/seo";
 import { salonService } from "@/lib/salon/access";
 
 /** Why an invitation wasn't emailed: a daily limit for that address or that sender, or anything else. */
 export type InvitationEmailResult = "sent" | "recipient" | "sender" | "failed";
 
+const planOf = ({ takes_clients: takesClients, billing }: TeamTerms) =>
+  !takesClients ? "a free account" : billing === "organization" ? "a seat the salon pays for" : "BlendIQ Pro paid by you";
+
 /**
  * Emails someone about an invitation that was just saved. The link only opens a page where they have
  * to sign in with the invited address, so it isn't a credential.
  */
 export async function emailInvitation(
-  { invitation_id: id, email, ...offer }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role" | "employment_type" | "billing">,
+  { invitation_id: id, email, ...offer }: Pick<OrganizationInvitation, "invitation_id" | "email" | "role" | "employment_type" | "billing" | "takes_clients">,
   { organizationName, sender, isMember }: {
     organizationName: string;
     sender: User;
@@ -41,7 +44,7 @@ export async function emailInvitation(
     const role = roleLabel(terms?.role ?? offer.role);
     // Nobody should have to sign in to learn that they'd be paying.
     const place = terms
-      ? ` It’s for ${EMPLOYMENT[terms.employment_type].label.toLowerCase()} work, with BlendIQ Pro paid by ${terms.billing === "organization" ? "the salon" : "you"}.`
+      ? ` It’s for ${EMPLOYMENT[terms.employment_type].label.toLowerCase()} work, with ${planOf(terms)}.`
       : "";
     const body = isMember
       ? `${sender.email} offered you the ${role} role at “${name}” on BlendIQ.${place} Sign in to see what it shares before you accept. Until then, your role stays the same.`
@@ -52,7 +55,7 @@ export async function emailInvitation(
     const rows: [string, string][] = [[isMember ? "New role" : "Your role", role]];
     if (terms) {
       rows.push(["Work", EMPLOYMENT[terms.employment_type].label]);
-      rows.push(["BlendIQ Pro", terms.billing === "organization" ? "Paid by the salon" : "Paid by you"]);
+      rows.push(["Plan", planOf(terms).replace(/^./, (first) => first.toUpperCase())]);
     }
     const href = `${SITE_URL}${invitationPath(id)}`;
     const note = "The invitation is open for 14 days. You can also answer it in the BlendIQ app. If you don’t know this person, you can ignore this email.";

@@ -10,13 +10,13 @@ import { NeedsPro } from "@/components/team-workspace/needs-pro";
 import { formatRent } from "@/lib/booth-rentals";
 import { assignableRoles, describeRole, ORGANIZATION_ROLES, roleLabel } from "@/lib/organization-roles";
 import {
-  isPaying, organizationPath, type MyPlace, type OrganizationInvitation, type TeamPlan,
+  organizationPath, type MyPlace, type OrganizationInvitation, type TeamPlan,
 } from "@/lib/organizations";
-import { countPeople, describeUnpaid, formatCents } from "@/lib/plan";
+import { describeUnpaid, FREE_ACCOUNTS, formatCents, monthlyPrice } from "@/lib/plan";
 import type { SalonLocation } from "@/lib/salon/access";
 import type { TeamDirectory } from "@/lib/team-directory";
 import { hasLeft, personLabel, personPath, setupStatus, type TeamPerson } from "@/lib/team-people";
-import { membershipLabel, placeLabel, TERM_ROLES, termsOf } from "@/lib/team-terms";
+import { isFree, membershipLabel, placeLabel, TERM_ROLES, termFields, termsOf } from "@/lib/team-terms";
 import { cn } from "@/lib/utils";
 import { invitePeople, withdrawInvitation } from "../actions";
 import { addPerson } from "../person-actions";
@@ -25,7 +25,7 @@ import { addPerson } from "../person-actions";
 type Organization = {
   organizationId: string;
   viewer: { userId: string; role: string };
-  /** Who pays for BlendIQ, or null when that couldn't be loaded. */
+  /** The salon's Teams, or null when that couldn't be loaded. */
   plan: TeamPlan | null;
   /** Where booths are rented, or null for a salon without rentals on this site. */
   locations: SalonLocation[] | null;
@@ -41,7 +41,9 @@ const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(([first]) =
 
 /** The roles that someone may give out. A stylist who rents a booth is one by employment, not by role. */
 export const termRoles = (mine: string) => TERM_ROLES.filter((role) => assignableRoles(mine).includes(role));
-export const costOf = (plan: TeamPlan | null) => ({ people: plan?.seats, every: plan?.every ?? "month", isPaying: isPaying(plan) } as const);
+export const costOf = (plan: TeamPlan | null) => ({
+  people: plan?.seats, freeAccounts: plan?.free_accounts, every: plan?.every ?? "month", isGiven: plan?.is_given ?? false,
+} as const);
 
 export function Avatar({ name }: { name: string }) {
   return (
@@ -57,7 +59,8 @@ const personRow = "-mx-2 flex items-start gap-3 rounded-lg px-2 py-4";
 function PersonRow({ person, organizationId, viewer, locations, handover }: Organization & Pick<TeamDirectory, "handover"> & { person: TeamPerson }) {
   const { user_id: id, name, email, member, offer, account, booth } = person;
   const isViewer = id === viewer.userId;
-  const membership = member && membershipLabel(member, isViewer);
+  // Teams always includes the owner, so there's nothing to say about theirs.
+  const membership = member && member.role !== "owner" && membershipLabel(member, isViewer);
   const place = booth && [locations?.find((location) => location.id === booth.location_id)?.name, booth.booth].filter(Boolean).join(" · ");
   const waiting = [
     offer && (hasExpired(offer)
@@ -74,7 +77,7 @@ function PersonRow({ person, organizationId, viewer, locations, handover }: Orga
           <span className="min-w-0 space-y-1 text-sm text-muted-foreground wrap-anywhere">
             <span className="block text-base font-semibold text-foreground">{name}{isViewer && <span className="font-normal text-muted-foreground"> (you)</span>}</span>
             {email && <span className="block">{email}</span>}
-            {membership && <span className="block">{membership}{member.has_membership === false && " (not started)"}</span>}
+            {membership && <span className="block">{membership}{member && !isFree(member) && member.has_membership === false && " (not started)"}</span>}
             {place && <span className="block">{place}</span>}
             {waiting.map((note) => <span key={String(note)} className="block font-medium text-foreground">{note}</span>)}
           </span>
@@ -113,7 +116,7 @@ function InvitationRow({ invitation, organizationId, viewer }: Organization & { 
           <ActionForm action={invitePeople.bind(null, organizationId)} submitLabel="Send again" variant={expired ? "default" : "outline"}>
             <input type="hidden" name="emails" value={email} />
             {/* The same offer again. One from before there were terms only has a role. */}
-            {Object.entries(terms ?? { role, only_role: "yes" }).map(([field, value]) => (
+            {(terms ? termFields(terms) : [["role", role], ["only_role", "yes"]]).map(([field, value]) => (
               <input key={field} type="hidden" name={field} value={value} />
             ))}
           </ActionForm>
@@ -151,29 +154,31 @@ function Roles({ people, qbg }: { people: TeamPerson[]; qbg: boolean }) {
 
 const planDay = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Chicago" });
 
-/** What the salon pays for its people in a line or two. Billing has the rest. */
+/** The salon's plan in a line or two. Billing has the rest. */
 function PlanNote({ plan, organizationId }: { plan: TeamPlan; organizationId: string }) {
   const {
-    salon_pays: pays, ends_at: endsAt, needs_payment: owes, seats = 0, every = "month", discount_percent: percent, cents = 0, invited_cents: invited,
-    grace_ends_at: graceEndsAt, unpaid_people: unpaid = 0, unpaid_until: unpaidUntil,
+    salon_pays: isOn, is_given: isGiven, ends_at: endsAt, needs_payment: owes, seats = 0, free_accounts: free = 0, every = "month", cents = 0,
+    invited_cents: invited, grace_ends_at: graceEndsAt, unpaid_people: unpaid = 0, unpaid_until: unpaidUntil,
   } = plan;
   const warns = owes || unpaid > 0;
+  const has = `${seats} bookable ${seats === 1 ? "person" : "people"}, and ${free} of ${FREE_ACCOUNTS} free accounts`;
   return (
     <div id="plans" className={cn(
       "flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl border p-4 text-sm",
       warns ? "border-destructive/35 bg-destructive/10" : "border-border bg-card",
     )}>
       <p role={warns ? "alert" : undefined} className="min-w-0">
-        {owes && graceEndsAt ? `The salon’s last payment didn’t go through. Everyone keeps Pro until ${planDay.format(new Date(graceEndsAt))}.`
-          : owes ? "The salon’s last payment didn’t go through, so the Pro it pays for is off right now."
+        {owes && graceEndsAt ? `The salon’s last payment didn’t go through. Teams stays on until ${planDay.format(new Date(graceEndsAt))}.`
+          : owes ? "The salon’s last payment didn’t go through, so Teams is off right now."
           : unpaid > 0 ? describeUnpaid(unpaid, unpaidUntil)
-          : seats === 0 ? "The salon isn’t paying for anyone’s Pro."
-          : `${pays ? "The salon pays" : "Once its billing is on, the salon pays"} for ${countPeople(seats)}: ${formatCents(cents)} a ${every}, with ${percent}% off.`}
-        {!warns && pays && endsAt && ` It stops paying on ${planDay.format(new Date(endsAt))}.`}
-        {!!invited && ` Open invitations would add ${formatCents(invited)}.`}
+          : !isOn ? `Teams isn’t on. It’s ${monthlyPrice("teams")} a month for the owner and 1 bookable team member.`
+          : isGiven ? `${has}, at no cost.`
+          : `${has}: ${formatCents(cents)} a ${every}.`}
+        {!warns && isOn && endsAt && ` Teams ends on ${planDay.format(new Date(endsAt))}.`}
+        {!warns && isOn && !isGiven && !!invited && ` Open invitations would add ${formatCents(invited)}.`}
       </p>
       <Link href={`${organizationPath(organizationId)}/billing`} className="font-medium text-primary hover:underline">
-        {warns ? "Fix the payment" : pays || seats === 0 ? "Open Billing" : "Turn on billing"}
+        {warns ? "Fix the payment" : isOn ? "Open Billing" : "Turn on Teams"}
       </Link>
     </div>
   );

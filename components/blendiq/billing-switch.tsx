@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { offersYearly, priceOf, yearlySaving, type PaidPlan } from "@/lib/plan";
+import { offersYearly, priceOf, seatPriceOf, yearlySaving, type PaidPlan } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 
 const choice =
@@ -40,3 +40,10 @@ export const PlanPeriod = ({ plan }: { plan: PaidPlan }) => {
   const saving = yearlySaving(plan);
   return <ByPeriod month="a month" year={`a year${saving ? `, save ${saving}` : ""}`} />;
 };
+
+/** What a salon pays for each bookable team member that Teams doesn't include: "$11.99 a month". */
+export const SeatPrice = ({ className }: { className?: string }) => (
+  <span className={className}>
+    <ByPeriod month={`+ ${seatPriceOf("month")} a month for each extra bookable team member`} year={`+ ${seatPriceOf("year")} a year for each extra bookable team member`} />
+  </span>
+);

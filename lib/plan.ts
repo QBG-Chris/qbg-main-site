@@ -3,46 +3,61 @@ export const BILLING_PERIODS = ["month", "year"] as const;
 export type BillingPeriod = (typeof BILLING_PERIODS)[number];
 
 /**
- * The BlendIQ plans people pay for, lowest first. Each needs USD prices in Stripe with these lookup
+ * The BlendIQ plans that are paid for, lowest first. Each needs USD prices in Stripe with these lookup
  * keys and amounts, on a product of its own. A year without an amount isn't sold (`offersYearly`).
  * The app's plan screen has the same prices and features, in lib/src/widgets/subscription_gate.dart.
  * /blend-iq/compare-plans lists every feature, from plan-comparison.ts.
+ *
+ * Someone buys Pro for themselves. Teams is bought for a salon, under its Billing.
  */
 export const PLANS = {
-  plus: {
-    name: "Plus",
-    month: { lookupKey: "plus-monthly", cents: 899 },
-    year: { lookupKey: "plus-yearly", cents: 8999 as number | null },
-    features: [
-      "Everything in Free",
-      "10,000 client photos",
-      "Share your book with up to 5 stylists",
-      "Waitlist",
-      "Backbar Butler",
-      "Document uploads",
-      "Receipt storage",
-      "All six booking page looks",
-      "30 portfolio photos on your booking page",
-    ],
-  },
   pro: {
     name: "Pro",
     month: { lookupKey: "pro-monthly", cents: 1899 },
     year: { lookupKey: "pro-yearly", cents: 18999 as number | null },
     features: [
-      "Everything in Plus",
+      "Everything in Free",
       "Unlimited client photos",
-      "Share your book with anyone you like",
-      "Teams and Team Calendar",
-      "Salon-paid memberships, with up to 20% off",
       "Unlimited appointment texts and reminders",
-      "Automatic waitlist texts",
+      "Waitlist, with automatic texts",
+      "Backbar Butler",
+      "Document uploads and receipt storage",
+      "Share your book with anyone you like",
+      "All six booking page looks",
+      "30 portfolio photos on your booking page",
       "Booking page without “Powered by BlendIQ”",
+    ],
+  },
+  teams: {
+    name: "Teams",
+    month: { lookupKey: "teams-monthly", cents: 3999 },
+    year: { lookupKey: "teams-yearly", cents: 39999 as number | null },
+    features: [
+      "Everything in Pro, for you and 1 bookable team member",
+      "Add more bookable team members as you grow",
+      "3 free accounts for front desk and managers who don’t take clients",
+      "Team Calendar",
+      "Salon services, clients, stock and texts",
+      "Team sales and commission",
+      "Booth renters, with their own private books",
     ],
   },
 } as const;
 
-/** The salon that pays for someone's Pro. `endsAt` is set once it has chosen to stop. */
+/**
+ * A seat for each bookable team member beyond the ones Teams includes, which are the owner and one
+ * more. "Bookable" is someone who takes clients. The database and the app have the same numbers, in
+ * BlendIQ's `teams_plan` migration and lib/src/features/team/team_price.dart.
+ */
+export const TEAM_SEAT = {
+  month: { lookupKey: "teams-seat-monthly", cents: 1199 },
+  year: { lookupKey: "teams-seat-yearly", cents: 11999 as number | null },
+} as const;
+export const INCLUDED_SEATS = 2;
+/** Front desk, and managers who don't take clients. The database refuses a fourth. */
+export const FREE_ACCOUNTS = 3;
+
+/** The salon whose Teams covers someone. `endsAt` is set once it has chosen to stop, or its gift ends. */
 export type PaidBy = { name: string; endsAt: string | null };
 
 /**
@@ -53,7 +68,7 @@ export const GRACE_DAYS = 7;
 export const graceEnd = (failedAt: string | null | undefined) =>
   failedAt ? new Date(Date.parse(failedAt) + GRACE_DAYS * 24 * 60 * 60 * 1000) : null;
 
-/** Whether a salon leaves someone nothing to buy. Everyone on a team has Pro. */
+/** Whether a salon leaves someone nothing to buy. Whoever it covers has everything in Pro. */
 export const salonCovers = (paidBy: PaidBy | null | undefined) => Boolean(paidBy && !paidBy.endsAt);
 
 /**
@@ -63,8 +78,7 @@ export const salonCovers = (paidBy: PaidBy | null | undefined) => Boolean(paidBy
 export type GivenPlan = { plan: PaidPlan; endsAt: string | null };
 
 /** Whether a given plan leaves someone nothing to buy. One that ends can be replaced before it does. */
-export const givenCovers = (given: GivenPlan | null | undefined, plan: PaidPlan) =>
-  Boolean(given && !given.endsAt && (given.plan === "pro" || plan === "plus"));
+export const givenCovers = (given: GivenPlan | null | undefined) => Boolean(given && !given.endsAt);
 
 /** "You have BlendIQ Pro until January 1, 2027, at no cost." */
 export const describeGiven = ({ plan, endsAt }: GivenPlan) =>
@@ -103,30 +117,20 @@ export const optionForLookupKey = (key: string | null | undefined): PlanOption |
 export const planForLookupKey = (key: string | null | undefined): PaidPlan | null =>
   optionForLookupKey(key)?.plan ?? null;
 
-/** Paying by the year is offered once every plan has a price for it. */
-export const offersYearly = () => PAID_PLANS.every((plan) => PLANS[plan].year.cents !== null);
-
-const isOffered = ({ every }: PlanOption) => every === "month" || offersYearly();
+/** Paying by the year is offered once everything has a price for it. */
+export const offersYearly = () => PAID_PLANS.every((plan) => PLANS[plan].year.cents !== null) && TEAM_SEAT.year.cents !== null;
 
 /**
- * What someone can move to. When nothing about a move goes down, it starts now and is charged now.
- * When nothing goes up, it waits for the period they've paid for to end. A move that does both, like
- * Pro by the month to Plus by the year, takes two steps. The smallest changes come first.
+ * How else a plan can be paid for. A year starts now and is charged now. Going back to months waits
+ * for the year that's paid for to end.
  */
-export function planMoves(from: PlanOption): { now: PlanOption[]; later: PlanOption[] } {
-  const steps = ({ plan, every }: PlanOption) => [
-    PAID_PLANS.indexOf(plan) - PAID_PLANS.indexOf(from.plan),
-    BILLING_PERIODS.indexOf(every) - BILLING_PERIODS.indexOf(from.every),
-  ];
-  const size = (option: PlanOption) => steps(option).filter((step) => step !== 0).length;
-  const others = OPTIONS.filter((option) => isOffered(option) && size(option) > 0).sort((a, b) => size(a) - size(b));
-  return {
-    now: others.filter((option) => steps(option).every((step) => step >= 0)),
-    later: others.filter((option) => steps(option).every((step) => step <= 0)),
-  };
+export function planMoves({ plan, every }: PlanOption): { now: PlanOption[]; later: PlanOption[] } {
+  return every === "year"
+    ? { now: [], later: [{ plan, every: "month" }] }
+    : { now: offersYearly() ? [{ plan, every: "year" }] : [], later: [] };
 }
 
-/** The page that sells a plan. The BlendIQ app opens it without `every`. */
+/** The page that sells a plan. For Teams, it leads to the salon that's for. The BlendIQ app opens it without `every`. */
 export const checkoutPath = ({ plan, every }: PlanOption) =>
   `/blend-iq/go-pro?plan=${plan}${every === "year" ? "&every=year" : ""}`;
 
@@ -146,24 +150,23 @@ export function yearlySaving(plan: PaidPlan) {
 
 export const formatCents = (cents: number) => dollars.format(cents / 100);
 
-/**
- * What a salon saves, as a percentage of its whole bill: 2% for each person it pays for, up to 20%.
- * People who pay for themselves don't count. The database and the app have the same rule, in
- * BlendIQ's `team_pricing` migration and lib/src/features/team/team_price.dart.
- */
-export const TEAM_DISCOUNT = { each: 2, most: 20 } as const;
-export const teamDiscount = (people: number) => Math.min(people * TEAM_DISCOUNT.each, TEAM_DISCOUNT.most);
+/** How many seats a salon pays for on top of Teams, for this many bookable people with its owner. */
+export const extraSeats = (people: number) => Math.max(people - INCLUDED_SEATS, 0);
 
-/** Takes a percentage off, to the nearest cent. */
-export const lessPercent = (cents: number, percent: number) => cents - Math.round((cents * percent) / 100);
-
-/** What a salon pays each time for this many people's Pro, with its discount taken off. */
+/** What a salon pays each time for this many bookable people, with its owner. */
 export const teamCents = (people: number, every: BillingPeriod) =>
-  lessPercent((PLANS.pro[every].cents ?? 0) * people, teamDiscount(people));
+  (PLANS.teams[every].cents ?? 0) + extraSeats(people) * (TEAM_SEAT[every].cents ?? 0);
 
-/** "4 people at $18.99, less 8%", or an empty string for nobody. */
-export const describeTeam = (people: number, every: BillingPeriod, percent = teamDiscount(people)) =>
-  people === 0 ? "" : `${countPeople(people)} at ${priceOf({ plan: "pro", every })}${percent ? `, less ${percent}%` : ""}`;
+/** What one more bookable person costs each time. */
+export const seatPriceOf = (every: BillingPeriod) => formatCents(TEAM_SEAT[every].cents ?? 0);
+
+/** "Teams at $39.99, and 2 extra seats at $11.99 each". */
+export function describeTeam(people: number, every: BillingPeriod) {
+  const extra = extraSeats(people);
+  const teams = `Teams at ${priceOf({ plan: "teams", every })}`;
+  if (!extra) return `${teams}, for the owner and 1 bookable team member`;
+  return `${teams}, and ${extra === 1 ? `1 extra seat at ${seatPriceOf(every)}` : `${extra} extra seats at ${seatPriceOf(every)} each`}`;
+}
 
 export const countPeople = (people: number) => (people === 1 ? "1 person" : `${people} people`);
 

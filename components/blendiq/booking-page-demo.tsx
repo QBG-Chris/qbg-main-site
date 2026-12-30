@@ -140,7 +140,7 @@ export default function BookingPageDemo() {
         />
       </div>
       <p className="mt-6 text-sm leading-6 text-muted-foreground">
-        Every plan has Classic and Soft, your own wording, your logo and 6 portfolio photos. Plus has every look, and room for
+        Every plan has Classic and Soft, your own wording, your logo and 6 portfolio photos. Pro has every look, and room for
         30 photos.
       </p>
     </div>

@@ -53,7 +53,7 @@ export default function BackbarDemo() {
         <h3 className="blendiq-demo-heading">A shelf that keeps count</h3>
         <p className="max-w-md text-lg leading-8 text-pretty text-foreground/75">
           Check a client out and Backbar Butler takes their formula off your shelf, adds up what it cost you, and lists what to
-          buy. It comes with Plus.
+          buy. It comes with Pro.
         </p>
       </div>
 

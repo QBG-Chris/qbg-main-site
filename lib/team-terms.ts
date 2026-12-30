@@ -1,12 +1,15 @@
 import { roleLabel, type OrganizationRole } from "@/lib/organization-roles";
-import { priceOf } from "@/lib/plan";
+import { FREE_ACCOUNTS, priceOf } from "@/lib/plan";
 import { formText } from "@/lib/utils";
 
 /**
- * The three things a salon chooses for each person on its team. The shared database checks and applies
- * them, in BlendIQ's `member_terms` migration. The app has the same choices and words in
+ * What a salon chooses for each person on its team. The shared database checks and applies it, in
+ * BlendIQ's `member_terms` and `teams_plan` migrations. The app has the same choices and words in
  * lib/src/features/team/member_terms.dart, so change them together: accepting an invitation is
- * agreeing to what they say. Everyone on a team has Pro, whoever pays for it.
+ * agreeing to what they say.
+ *
+ * Someone who takes clients is "bookable". They need Pro, from a seat the salon pays for or from a
+ * plan of their own. Anyone else has a free account.
  */
 export const EMPLOYMENT_TYPES = ["commission", "booth_renter"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
@@ -19,16 +22,19 @@ export type TeamTerms = {
   role: TermRole;
   employment_type: EmploymentType;
   billing: BillingChoice;
+  /** Only a choice for managers. Everyone else's role says it. */
+  takes_clients: boolean;
 };
 
 /** The terms as the database adds them to a member or an invitation. Both are empty for one from before them. */
 export type StoredTerms = {
   employment_type?: EmploymentType | null;
   billing?: BillingChoice | null;
+  takes_clients?: boolean | null;
 };
 
 export const STANDARD_TERMS: TeamTerms = {
-  role: "stylist", employment_type: "commission", billing: "organization",
+  role: "stylist", employment_type: "commission", billing: "organization", takes_clients: true,
 };
 
 export const EMPLOYMENT: Record<EmploymentType, { label: string; summary: string }> = {
@@ -44,50 +50,77 @@ export const EMPLOYMENT: Record<EmploymentType, { label: string; summary: string
 
 export const TERM_ROLE_SUMMARIES: Record<TermRole, string> = {
   stylist: "Takes clients on a calendar of their own.",
-  front_desk: "Books, moves and cancels appointments for the stylists. Doesn’t see sales.",
+  front_desk: "For the front desk. Books, moves and cancels appointments for the stylists. Doesn’t see sales.",
   admin: "Runs the team, its settings and everyone’s calendar, and sees the salon’s clients and sales.",
 };
+
+export const TAKES_CLIENTS = ["yes", "no"] as const;
+export const TAKES_CLIENTS_CHOICES: Record<(typeof TAKES_CLIENTS)[number], { label: string; summary: string }> = {
+  yes: { label: "Yes, they’re bookable", summary: "They have a calendar of their own here, and everything in Pro." },
+  no: { label: "No, they only manage", summary: "Nobody can book them, and any clients of their own stay private." },
+};
+
+/** Whether someone with this role takes clients. A manager does unless the salon says otherwise. */
+export const isBookable = (role: string, takesClients?: boolean | null) =>
+  role === "admin" ? takesClients ?? true : role === "owner" || role === "stylist" || role === "booth_renter";
 
 export const BILLING_LABELS: Record<BillingChoice, string> = { organization: "Organization", individual: "Individual" };
 
 const oneOf = <T extends string>(options: readonly T[], value: unknown) => options.find((option) => option === value);
 
 /** The terms of a member or an invitation, or null for one that only has a role. */
-export function termsOf({ role, employment_type, billing }: { role: string } & StoredTerms): TeamTerms | null {
+export function termsOf({ role, employment_type, billing, takes_clients }: { role: string } & StoredTerms): TeamTerms | null {
   // A stylist who rents a booth is stored with a role of their own.
   const shown = oneOf(TERM_ROLES, role === "booth_renter" ? "stylist" : role);
-  return shown && employment_type && billing ? { role: shown, employment_type, billing } : null;
+  return shown && employment_type && billing
+    ? { role: shown, employment_type, billing, takes_clients: isBookable(shown, takes_clients) } : null;
 }
 
-/** Commission is always the salon's to pay for, whatever was chosen before it. */
-export const withRules = (terms: TeamTerms): TeamTerms =>
-  terms.employment_type === "commission" ? { ...terms, billing: "organization" } : terms;
+/**
+ * Commission is always the salon's to pay for, whatever was chosen before it. So is an account that
+ * doesn't take clients, which is free.
+ */
+export function withRules(terms: TeamTerms): TeamTerms {
+  const takes_clients = isBookable(terms.role, terms.takes_clients);
+  const salonPays = terms.employment_type === "commission" || !takes_clients;
+  return { ...terms, takes_clients, billing: salonPays ? "organization" : terms.billing };
+}
 
 /** The terms someone chose in a form, or null when one of them is missing. The database checks them again. */
 export function termsFrom(form: FormData): TeamTerms | null {
   const role = oneOf(TERM_ROLES, formText(form, "role"));
   const employment_type = oneOf(EMPLOYMENT_TYPES, formText(form, "employment_type"));
-  // The choice is locked for commission, and browsers leave a locked field out.
-  const billing = employment_type === "commission" ? "organization" : oneOf(BILLING_CHOICES, formText(form, "billing"));
-  return role && employment_type && billing ? { role, employment_type, billing } : null;
+  if (!role || !employment_type) return null;
+  const takes_clients = isBookable(role, formText(form, "takes_clients") !== "no");
+  // There's no choice for commission and free accounts, and browsers leave a locked field out.
+  const billing = employment_type === "commission" || !takes_clients ? "organization" : oneOf(BILLING_CHOICES, formText(form, "billing"));
+  return billing ? { role, employment_type, billing, takes_clients } : null;
 }
 
-/** The only membership the database takes for someone on a team. */
+/** The same terms as the fields of a form, for `termsFrom` to read. */
+export const termFields = ({ takes_clients, ...terms }: TeamTerms): [name: string, value: string][] =>
+  [...Object.entries(terms), ["takes_clients", takes_clients ? "yes" : "no"]];
+
+/** The database still asks which plan someone has while they're on a team. It's always this one. */
 export const TEAM_MEMBERSHIP = "pro";
 
 /** For the database functions that save them. */
-export const termArguments = ({ role, employment_type, billing }: TeamTerms) => ({
-  p_role: role, p_employment_type: employment_type, p_membership: TEAM_MEMBERSHIP, p_billing: billing,
+export const termArguments = ({ role, employment_type, billing, takes_clients }: TeamTerms) => ({
+  p_role: role, p_employment_type: employment_type, p_membership: TEAM_MEMBERSHIP, p_billing: billing, p_takes_clients: takes_clients,
 });
 
-/**
- * Whether the salon pays for someone, or will once its billing is on. Someone from before there were
- * terms only counts once it pays.
- */
-export const hasSeat = ({ billing }: StoredTerms, isPaying: boolean) => (billing ? billing === "organization" : isPaying);
+type Placed = { role: string } & StoredTerms;
+
+/** Whether someone uses one of the salon's seats. The owner always does. */
+export const hasSeat = ({ role, billing, takes_clients }: Placed) =>
+  role === "owner" || (isBookable(role, takes_clients) && billing !== "individual");
+
+/** Whether someone's account is one of the free ones. */
+export const isFree = ({ role, takes_clients }: Placed) => !isBookable(role, takes_clients);
 
 /** Whether the salon sees their calendar and sales, and their clients are its own as well. */
-export const sharesBook = ({ role, employment_type }: TeamTerms) => employment_type === "commission" && role !== "front_desk";
+export const sharesBook = ({ role, employment_type, takes_clients }: TeamTerms) =>
+  employment_type === "commission" && isBookable(role, takes_clients);
 
 /** "Stylist · Commission", or only the role without terms. */
 export function placeLabel(row: { role: string } & StoredTerms) {
@@ -95,10 +128,12 @@ export function placeLabel(row: { role: string } & StoredTerms) {
   return terms ? `${roleLabel(terms.role)} · ${EMPLOYMENT[terms.employment_type].label}` : roleLabel(row.role);
 }
 
-/** "Pro, paid by the salon", or null for someone from before there was a choice of who pays. */
-export function membershipLabel({ billing }: StoredTerms, isViewer = false) {
-  if (!billing) return null;
-  return `Pro, ${billing === "organization" ? "paid by the salon" : isViewer ? "you pay for it" : "pays for it themselves"}`;
+/** "Teams seat", "Free account" or "Pro of their own". */
+export function membershipLabel(person: Placed, isViewer = false) {
+  if (person.role === "owner") return "Included in Teams";
+  if (isFree(person)) return "Free account";
+  if (hasSeat(person)) return isViewer ? "Teams seat, paid by the salon" : "Teams seat";
+  return isViewer ? "Your own Pro" : "Pro of their own";
 }
 
 /** What someone agrees to by accepting these terms. */
@@ -126,22 +161,29 @@ export function agreement(terms: TeamTerms): string[] {
       "The owner can keep track of your booth rent here. BlendIQ doesn’t charge you for it.",
     ];
   }
-  return [role, "If you have clients and appointments of your own, they stay private."];
+  return [role, "Nobody can book you here. If you have clients and appointments of your own, they stay private."];
 }
 
 const proPrice = `${priceOf({ plan: "pro", every: "month" })} a month or ${priceOf({ plan: "pro", every: "year" })} a year`;
 
-/** Who pays for the Pro that everyone on a team needs, for the person joining it. */
-export function billingAgreement(
-  { billing }: TeamTerms, { hasPlan, salonIsPaying }: { hasPlan: boolean; salonIsPaying: boolean },
-) {
-  if (billing === "organization") {
-    return `The salon pays for your BlendIQ Pro while you’re on the team${salonIsPaying ? "" : ". It starts, and the team’s pages open, once the salon has set up billing"}. It ends when you leave. If you pay for a plan yourself, that one ends once the salon’s starts, and we refund the time you haven’t used.`;
+/** What BlendIQ costs the person joining, and who pays for it. */
+export function billingAgreement(terms: TeamTerms, { hasPlan }: { hasPlan: boolean }) {
+  if (!terms.takes_clients) {
+    return `Your account is free, and opens the team’s pages. For clients of your own you’re on BlendIQ Free, unless you ${hasPlan ? "keep the plan you have" : "choose a plan"}.`;
+  }
+  if (terms.billing === "organization") {
+    return "The salon pays for your seat, with everything in BlendIQ Pro, while you’re on the team. It ends when you leave. If you pay for a plan yourself, that one ends now, and we refund the time you haven’t used.";
   }
   return hasPlan
     ? "You pay for your own BlendIQ Pro, and the plan you have now covers it. It stays yours if you leave."
     : `You pay for your own BlendIQ Pro, ${proPrice}. The team’s pages open once you’ve started it, which you can do after you join. It stays yours if you leave.`;
 }
+
+/** Why someone can't have a free account, or null while there's room. `others` is how many there are without them. */
+export const freeAccountsFull = (others: number, adding = 1) =>
+  others + adding > FREE_ACCOUNTS
+    ? `A team can have up to ${FREE_ACCOUNTS} free accounts, and ${others === 0 ? "this would be more" : `${others} ${others === 1 ? "is" : "are"} taken`}. Remove one, or withdraw an invitation, first.`
+    : null;
 
 /** What a member's place means for their records when they stop being on the team. */
 export function leavingNote(row: { role: OrganizationRole } & StoredTerms & { keeps_clients?: boolean }) {

@@ -10,12 +10,12 @@ import { PersonFields, SalonField } from "@/components/team-workspace/rental-fie
 import { TermsFields } from "@/components/team-workspace/terms-fields";
 import { formatRent } from "@/lib/booth-rentals";
 import { assignableRoles, canChangePerson, roleLabel } from "@/lib/organization-roles";
-import { isPaying, type MyPlace, type OrganizationMember, type OrganizationPeople, type TeamPlan } from "@/lib/organizations";
+import { type MyPlace, type OrganizationMember, type OrganizationPeople, type TeamPlan } from "@/lib/organizations";
 import { formatCents, teamCents } from "@/lib/plan";
 import type { SalonLocation } from "@/lib/salon/access";
 import { hasLeft, setupStatus, type BoothRecord, type TeamPerson } from "@/lib/team-people";
 import {
-  EMPLOYMENT, hasSeat, leavingNote, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
+  EMPLOYMENT, hasSeat, isFree, leavingNote, membershipLabel, placeLabel, STANDARD_TERMS, TERM_ROLES, termsOf, type TeamTerms,
 } from "@/lib/team-terms";
 import { costOf, termRoles } from "../../organization-members";
 
@@ -79,7 +79,7 @@ const startingTerms = ({ role, ...stored }: OrganizationMember): TeamTerms => te
   employment_type: role === "booth_renter" ? "booth_renter" : "commission",
 };
 
-/** Their role on the team, who pays for their Pro, and what's waiting for an answer. */
+/** Their role on the team, the seat or free account they have, and what's waiting for an answer. */
 export function BlendIQSection({ organizationId, person, plan, viewer, isRenting, place, handover, isRentingSalon }: Shared & {
   place: MyPlace; handover: OrganizationPeople["handover"]; isRentingSalon: boolean;
 }) {
@@ -87,20 +87,20 @@ export function BlendIQSection({ organizationId, person, plan, viewer, isRenting
   const isViewer = userId === viewer.userId;
   const canChange = member && !isViewer && canChangePerson(viewer.role, member.role);
   const terms = member && termsOf(member);
-  const seat = member && hasSeat(member, isPaying(plan));
   const isOffered = member && handover?.user_id === userId;
 
   return (
     <DashboardSection
       id="blendiq" title="BlendIQ"
-      description={member ? "Their role on the team, and who pays for their Pro." : "The app for running a calendar, clients and sales."}
+      description={member ? "Their role on the team, and who pays for their BlendIQ." : "The app for running a calendar, clients and sales."}
     >
       <div className="space-y-4">
         {member && (
           <Facts items={[
             ["Role", roleLabel(terms?.role ?? member.role)],
             ["Employment", terms ? EMPLOYMENT[terms.employment_type].label : "Not chosen yet"],
-            ["Plan", `${membershipLabel(member, isViewer) ?? "A plan of their own"}${member.has_membership === false ? " (not started)" : ""}`],
+            ["Plan", `${membershipLabel(member, isViewer)}${member.has_membership === false && !isFree(member) ? " (not started)" : ""}`],
+            ["Takes clients", isFree(member) ? "No" : "Yes"],
             ["Calendar", member.shares_book ? "Shared with the salon" : "Private"],
           ]} />
         )}
@@ -133,7 +133,7 @@ export function BlendIQSection({ organizationId, person, plan, viewer, isRenting
                 roles={termRoles(viewer.role)} initial={startingTerms(member)} cost={costOf(plan)} rents={isRenting}
                 current={{
                   sharesBook: member.shares_book ?? false, keepsClients: member.keeps_clients ?? false,
-                  billing: member.billing ?? null, hasSeat: Boolean(seat),
+                  billing: member.billing ?? null, hasSeat: hasSeat(member), isFree: isFree(member),
                 }}
               />
             </ActionForm>
@@ -144,9 +144,9 @@ export function BlendIQSection({ organizationId, person, plan, viewer, isRenting
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
                 Once {name} accepts, they’re the owner and you’re a manager. Only they can hand it back.
-                {(plan?.salon_pays || plan?.needs_payment) && " They add a card of their own for the salon first, and yours comes off."}
+                {((plan?.salon_pays && !plan.is_given) || plan?.needs_payment) && " They add a card of their own for the salon first, and yours comes off."}
+                {plan?.is_given && " Your Teams was a gift, so it doesn’t go with the salon. Turn on billing for the salon first."}
                 {handover && " This replaces the offer you’ve made to someone else."}
-                {member.has_membership === false && " They need to have Pro first."}
                 {isRentingSalon && " You’ll lose access to locations, contracts and booth rent on this site."}
               </p>
               <ActionForm action={handOver.bind(null, organizationId, member.member_id)} submitLabel="Offer them the salon" savedLabel="Offered" variant="destructive" />
@@ -215,8 +215,10 @@ export function SetUpBooth({ organizationId, person, locations }: { organization
 /** One way off the team, from everything at once. */
 export function RemoveSection({ organizationId, person, plan, isRenting }: Shared) {
   const { name, member, account, booth, user_id: userId } = person;
-  const seat = member && hasSeat(member, isPaying(plan));
+  const seat = member && hasSeat(member);
   const every = plan?.every ?? "month";
+  const seats = plan?.seats ?? 0;
+  const saves = plan && !plan.is_given && teamCents(seats - 1, every) < teamCents(seats, every);
   return (
     <Editor label="Remove from the team">
       {isRenting ? (
@@ -229,7 +231,7 @@ export function RemoveSection({ organizationId, person, plan, isRenting }: Share
             {member && `${name} loses access to this salon right away. ${leavingNote(member)}`}
             {account && ` Their salon portal login is turned off${account.renter_id ? ", and their contracts and rent stay on record here" : ""}.`}
             {Boolean(booth?.outstanding_cents) && ` They still owe ${formatRent(booth!.outstanding_cents)}, and can’t pay it online after this.`}
-            {seat && ` The Pro the salon pays for ends${plan?.seats ? `: ${formatCents(teamCents(plan.seats - 1, every))} a ${every} instead of ${formatCents(teamCents(plan.seats, every))}` : ""}.`}
+            {seat && ` Their seat, and the Pro that comes with it, ends${saves ? `: ${formatCents(teamCents(seats - 1, every))} a ${every} instead of ${formatCents(teamCents(seats, every))}` : ""}.`}
             {member?.billing === "individual" && " They keep the plan they pay for themselves."}
           </p>
           <ActionForm action={removePerson.bind(null, organizationId, userId)} submitLabel="Remove from the team" variant="destructive" />

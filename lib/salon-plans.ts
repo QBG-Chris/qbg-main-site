@@ -4,17 +4,18 @@ import { sendEmailsSoon } from "@/lib/account-emails";
 import { emailHtml } from "@/lib/email-design";
 import { safeName, sendEmail } from "@/lib/mail";
 import { describeRefund, endPlanNow } from "@/lib/personal-plan";
-import { formatCents, graceEnd, teamDiscount, type BillingPeriod } from "@/lib/plan";
-import { planPrice } from "@/lib/plan-prices";
+import { extraSeats, formatCents, graceEnd, INCLUDED_SEATS, type BillingPeriod } from "@/lib/plan";
+import { isSeat, planPrice, seatPrice } from "@/lib/plan-prices";
 import { moveAtPeriodEnd } from "@/lib/plan-schedule";
 import { salonService } from "@/lib/salon/access";
 import { SITE_URL } from "@/lib/seo";
 
 /**
- * A salon that pays for its people's BlendIQ has one Stripe subscription, to Pro by the month or the
- * year, with a seat for each person it pays for and a coupon for its team discount. Whoever runs the
- * salon chooses who pays, person by person. Stripe metadata `qbg_team` names the salon. The database
- * gives each of them Pro while the subscription is active (BlendIQ's `member_terms` migration).
+ * A salon with Teams has one Stripe subscription, by the month or the year, with a line for Teams
+ * itself and one for the extra seats. Teams includes the owner and one more bookable person. Whoever
+ * runs the salon chooses who else it pays for. Front desk and managers who don't take clients cost
+ * nothing. Stripe metadata `qbg_team` names the salon. The database gives everyone it pays for Pro
+ * while the subscription is active (BlendIQ's `teams_plan` migration).
  *
  * People join and leave in the app, so nothing here trusts a count or an event it's handed.
  * `settleSalonPlan` reads the team and the subscription as they are now and makes them agree. It's
@@ -25,6 +26,7 @@ type SalonPlan = {
   stripe_customer_id: string;
   stripe_subscription_id: string | null;
   status: string | null;
+  /** How many bookable people are paid for, with the two that Teams includes. */
   seats: number;
   billing_period: BillingPeriod;
   current_period_end: string | null;
@@ -39,10 +41,12 @@ type SalonPlan = {
 export type SalonPlanState = {
   name: string | null;
   owner: { user_id: string; email: string | null } | null;
-  /** How many people the salon pays for. */
+  /** How many bookable people the salon covers, with its owner. */
   people: number;
+  /** Teams that was given to the owner. Nothing is charged for it. */
+  given?: { ends_at: string | null } | null;
   plan: SalonPlan | null;
-  /** What people pay for themselves that the salon's plan replaces. */
+  /** What people pay for themselves that the salon's Teams replaces. */
   own_plans: { subscription_id: string; email: string | null }[];
 };
 
@@ -56,28 +60,9 @@ export const periodOf = (subscription: Stripe.Subscription): BillingPeriod =>
  */
 export const NEXT_PERIOD = "qbg_next_period";
 
-const COUPON = "blendiq-team-";
-const couponOf = (discount: string | Stripe.Discount) => {
-  const coupon = typeof discount === "string" ? null : discount.source.coupon;
-  return coupon ? idOf(coupon) : null;
-};
-
-/** The team discount a subscription has now, as a percentage. It has to be read with its `discounts` expanded. */
-export function billedDiscount({ discounts }: Stripe.Subscription) {
-  const id = discounts.map(couponOf).find((coupon) => coupon?.startsWith(COUPON));
-  return id ? Number(id.slice(COUPON.length)) : 0;
-}
-
-/** The coupon for a team discount. There's one for each percentage, made the first time a salon gets it. */
-async function teamCoupon(stripe: Stripe, percent: number) {
-  const id = `${COUPON}${percent}`;
-  try {
-    await stripe.coupons.create({ id, name: "Team discount", percent_off: percent, duration: "forever" });
-  } catch (error) {
-    if ((error as { code?: string }).code !== "resource_already_exists") throw error;
-  }
-  return { coupon: id };
-}
+/** How many bookable people a subscription covers: the ones Teams includes, and its extra seats. */
+export const seatsOf = ({ items }: Stripe.Subscription) =>
+  INCLUDED_SEATS + items.data.filter(isSeat).reduce((seats, { quantity }) => seats + (quantity ?? 0), 0);
 
 const hasEnded = (status: string | null) => status === null || status === "canceled" || status === "incomplete_expired";
 const isEnding = (subscription: Stripe.Subscription) =>
@@ -100,28 +85,28 @@ export async function salonPlanState(organizationId: string): Promise<SalonPlanS
   return data;
 }
 
-/** Ends someone's own plan, because their salon pays now, and tells them what they got back. */
+/** Ends someone's own plan, because their salon's Teams covers them now, and tells them what they got back. */
 async function endOwnPlan(stripe: Stripe, own: SalonPlanState["own_plans"][number], salon: string) {
   const ended = await endPlanNow(stripe, own.subscription_id);
   if (!ended || !own.email) return;
 
   const ownPlan = `BlendIQ ${ended.name}`;
-  const news = `${salon} now pays for your BlendIQ Pro. ${ended.refunded === null
+  const news = `${salon} now covers your BlendIQ, with everything in Pro. ${ended.refunded === null
     ? `Your own ${ownPlan} won’t renew, so you won’t be charged for it again. We’ll be in touch about the time you haven’t used.`
     : `Your own ${ownPlan} has ended, so you won’t be charged for it again. ${describeRefund(ended.refunded)}`}`.trim();
-  const note = "If you leave the team, or the salon stops paying, you can choose a plan of your own again.";
+  const note = "If you leave the team, or the salon stops, you can choose a plan of your own again.";
   try {
     await sendEmail({
       to: own.email,
-      subject: `${salon} now pays for your BlendIQ`,
+      subject: `${salon} now covers your BlendIQ`,
       text: `${news}\n${SITE_URL}/account/billing\n\n${note}`,
       html: emailHtml({
         art: "salon_plan",
         preview: "You won’t be charged for your own plan again.",
-        heading: "Your salon pays for BlendIQ now",
+        heading: "Your salon covers BlendIQ now",
         body: news,
         rows: [
-          ["Now", `BlendIQ Pro, paid by ${salon}`],
+          ["Now", `BlendIQ Teams, from ${salon}`],
           ["Your own", `${ownPlan}, ${ended.refunded === null ? "won’t renew" : "ended"}`],
           ...(ended.refunded ? [["Refund", formatCents(ended.refunded)] as const] : []),
         ],
@@ -130,46 +115,56 @@ async function endOwnPlan(stripe: Stripe, own: SalonPlanState["own_plans"][numbe
     });
   } catch (error) {
     // Their billing page says the same.
-    console.error("Unable to email someone whose salon now pays.", error);
+    console.error("Unable to email someone whose salon now covers them.", error);
   }
 }
 
+async function endOwnPlans(stripe: Stripe, { own_plans: plans, name }: SalonPlanState) {
+  const salon = safeName(name ?? "") || "Your salon";
+  for (const own of plans) await endOwnPlan(stripe, own, salon);
+}
+
+/** Both of the prices a salon pays, for this many extra seats. */
+async function teamLines(stripe: Stripe, extra: number, every: BillingPeriod) {
+  const [teams, seat] = await Promise.all([planPrice(stripe, { plan: "teams", every }), extra ? seatPrice(stripe, every) : null]);
+  if (!teams || (extra && !seat)) throw new Error("BlendIQ Teams is unavailable.");
+  return [{ price: teams.id, quantity: 1 }, ...(seat ? [{ price: seat.id, quantity: extra }] : [])];
+}
+
 /**
- * Gives a subscription a seat for each person, and the discount that goes with that many. By the
- * month, the next bill makes up the difference, so nobody waits for a payment to join. A year is too
- * long for that, so it's charged or credited now. If that charge fails, Stripe leaves the plan as it
- * was until the invoice is paid, and the people who had Pro keep it. `mayCharge` is false once that
- * has gone on for a week, so that a card isn't declined every day.
+ * Gives a subscription a seat for each bookable person beyond the ones Teams includes. By the month,
+ * the next bill makes up the difference, so nobody waits for a payment to join. A year is too long for
+ * that, so it's charged or credited now. If that charge fails, Stripe leaves the plan as it was until
+ * the invoice is paid, and the people who had Pro keep it. `mayCharge` is false once that has gone on
+ * for a week, so that a card isn't declined every day.
  */
 async function matchTeam(stripe: Stripe, subscription: Stripe.Subscription, people: number, mayCharge: boolean) {
-  const [item] = subscription.items.data;
-  const percent = teamDiscount(people);
   const every = periodOf(subscription);
+  const extra = extraSeats(people);
+  const seats = subscription.items.data.find(isSeat);
+  const paid = seats?.quantity ?? 0;
+  const grows = extra > paid;
   // Nothing more is charged on a year that's still owed.
   if (every === "year" && subscription.status !== "active") return subscription;
-  if (every === "year" && people > (item.quantity ?? 0) && !mayCharge) return subscription;
-  const change: Stripe.SubscriptionUpdateParams = {};
-  if (item.quantity !== people) {
-    change.items = [{ id: item.id, quantity: people }];
-    change.proration_behavior = every === "year" ? "always_invoice" : "create_prorations";
-  }
-  if (billedDiscount(subscription) !== percent) {
-    // Anything else that was taken off for this salon, by hand in Stripe, stays.
-    const others = subscription.discounts.flatMap((discount) =>
-      typeof discount === "string" || couponOf(discount)?.startsWith(COUPON) ? [] : [{ discount: discount.id }]);
-    const discounts = [...others, ...(percent ? [await teamCoupon(stripe, percent)] : [])];
-    change.discounts = discounts.length ? discounts : "";
-  }
-  const changes = Object.keys(change).length > 0;
+  if (every === "year" && grows && !mayCharge) return subscription;
+  const changes = extra !== paid;
   const goesMonthly = every === "year" && subscription.metadata[NEXT_PERIOD] === "month" && !isEnding(subscription);
 
   let latest: Stripe.Subscription = subscription;
   if (changes) {
+    let line: Stripe.SubscriptionUpdateParams.Item;
+    if (seats) line = extra ? { id: seats.id, quantity: extra } : { id: seats.id, deleted: true };
+    else {
+      const price = await seatPrice(stripe, every);
+      if (!price) throw new Error("Extra seats are unavailable.");
+      line = { price: price.id, quantity: extra };
+    }
     // A schedule would put back the seats it was made with.
     if (subscription.schedule) await stripe.subscriptionSchedules.release(idOf(subscription.schedule));
-    const update = (more?: Stripe.SubscriptionUpdateParams) =>
-      stripe.subscriptions.update(subscription.id, { ...change, ...more, expand: ["discounts"] });
-    if (change.items && every === "year") {
+    const update = (more?: Stripe.SubscriptionUpdateParams) => stripe.subscriptions.update(subscription.id, {
+      items: [line], proration_behavior: every === "year" ? "always_invoice" : "create_prorations", ...more,
+    });
+    if (every === "year" && grows) {
       try {
         latest = await update({ payment_behavior: "pending_if_incomplete" });
       } catch (error) {
@@ -182,10 +177,10 @@ async function matchTeam(stripe: Stripe, subscription: Stripe.Subscription, peop
     }
   }
   if (goesMonthly && !latest.pending_update && (changes || !subscription.schedule)) {
-    const price = await planPrice(stripe, { plan: "pro", every: "month" });
-    if (!price) throw new Error("BlendIQ Pro is unavailable.");
     await moveAtPeriodEnd(stripe, subscription.id, {
-      price: price.id, every: "month", quantity: people, discounts: percent ? [await teamCoupon(stripe, percent)] : [],
+      items: await teamLines(stripe, extra, "month"), every: "month",
+      // What was taken off for this salon, by hand in Stripe, stays.
+      discounts: subscription.discounts.map((discount) => ({ discount: idOf(discount) })),
     });
   }
   return latest;
@@ -201,9 +196,13 @@ export async function settleSalonPlan(
 ) {
   const state = await salonPlanState(organizationId);
   const id = subscriptionId ?? state?.plan?.stripe_subscription_id;
-  if (!id) return;
+  if (!id || (state?.given && !subscriptionId && !isBilled(state.plan))) {
+    // There's no bill for Teams that was given, but it covers people all the same.
+    if (state?.given && state.own_plans.length) await endOwnPlans(getStripe(), state);
+    return;
+  }
   const stripe = getStripe();
-  let subscription: Stripe.Subscription = await stripe.subscriptions.retrieve(id, { expand: ["discounts"] });
+  let subscription: Stripe.Subscription = await stripe.subscriptions.retrieve(id);
   if (subscription.metadata?.qbg_team !== organizationId) throw new Error("This plan belongs to another salon.");
   const ended = hasEnded(subscription.status);
 
@@ -235,7 +234,7 @@ export async function settleSalonPlan(
     stripe_customer_id: idOf(subscription.customer),
     stripe_subscription_id: id,
     status: subscription.status,
-    seats: subscription.items.data[0]?.quantity ?? 0,
+    seats: seatsOf(subscription),
     billing_period: periodOf(subscription),
     current_period_end: ends ? new Date(ends * 1000).toISOString() : null,
     is_ending: isEnding(subscription),
@@ -247,8 +246,7 @@ export async function settleSalonPlan(
   if (problem) throw problem;
   if (!covers || !state.own_plans.length) return;
 
-  const salon = safeName(state.name ?? "") || "Your salon";
-  for (const own of state.own_plans) await endOwnPlan(stripe, own, salon);
+  await endOwnPlans(stripe, state);
   const settled = await salonService().from("salon_plans").update({ is_settled: true })
     .eq("organization_id", organizationId).eq("stripe_subscription_id", id);
   if (settled.error) throw new Error("Unable to save a salon’s plan.", { cause: settled.error });
@@ -301,21 +299,19 @@ async function salonCustomer(stripe: Stripe, organizationId: string, { name, pla
 }
 
 /**
- * Opens a checkout for everyone the salon has chosen to pay for, by the month or the year. Returns
- * its client secret, "paying" if the salon already pays, or "nobody" if there is no one to pay for.
- * The caller has checked that `manager` manages the salon.
+ * Opens a checkout for Teams, by the month or the year, with a seat for everyone it doesn't include.
+ * Returns its client secret, "paying" if the salon already pays, or "given" if it has Teams for good
+ * without paying. The caller has checked that `manager` manages the salon.
  */
 export async function openSalonCheckout(
   organizationId: string, manager: { id: string; email?: string }, every: BillingPeriod,
-): Promise<{ clientSecret: string } | "paying" | "nobody"> {
+): Promise<{ clientSecret: string } | "paying" | "given"> {
   const state = await salonPlanState(organizationId);
   if (!state) throw new Error("This salon is closed.");
   if (isBilled(state.plan)) return "paying";
-  const { people } = state;
-  if (people === 0) return "nobody";
+  if (state.given && !state.given.ends_at) return "given";
   const stripe = getStripe();
-  const price = await planPrice(stripe, { plan: "pro", every });
-  if (!price) throw new Error("BlendIQ Pro is unavailable.");
+  const items = await teamLines(stripe, extraSeats(state.people), every);
   const customer = await salonCustomer(stripe, organizationId, state, manager);
   // Only one can be paid, so two managers can't both start a plan.
   const open = await stripe.checkout.sessions.list({ customer, status: "open", limit: 100 });
@@ -327,8 +323,7 @@ export async function openSalonCheckout(
     mode: "subscription",
     customer,
     customer_update: { address: "auto" },
-    line_items: [{ price: price.id, quantity: people }],
-    discounts: [await teamCoupon(stripe, teamDiscount(people))],
+    line_items: items,
     metadata,
     subscription_data: { metadata },
     // Checkout stays on this site, so offer only the methods that finish here.

@@ -54,7 +54,7 @@ export async function addPerson(organizationId: string, _: FormResult, form: For
   if (weak) return { error: weak };
   const joins = !rents || formText(form, "on_blendiq") !== "no";
   const terms = joins ? termsFrom(form) : null;
-  if (joins && !terms) return { error: "Choose an employment type, a role and who pays for their Pro." };
+  if (joins && !terms) return { error: "Choose an employment type, a role and who pays for their BlendIQ." };
   const locationId = rents ? await readSalon(organizationId, form) : null;
   if (rents && !locationId) return { error: "Choose a salon in this organization." };
   const problem = rents ? await renterProblem(organizationId, email) : null;

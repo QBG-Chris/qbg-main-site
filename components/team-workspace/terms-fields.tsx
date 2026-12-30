@@ -3,14 +3,22 @@
 import { useId, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { roleLabel } from "@/lib/organization-roles";
-import { formatCents, monthlyPrice, teamCents, teamDiscount, type BillingPeriod } from "@/lib/plan";
+import { FREE_ACCOUNTS, formatCents, INCLUDED_SEATS, monthlyPrice, seatPriceOf, teamCents, type BillingPeriod } from "@/lib/plan";
 import {
-  BILLING_CHOICES, BILLING_LABELS, EMPLOYMENT, EMPLOYMENT_TYPES, sharesBook, TERM_ROLE_SUMMARIES, withRules,
+  BILLING_CHOICES, BILLING_LABELS, EMPLOYMENT, EMPLOYMENT_TYPES, freeAccountsFull, sharesBook, TAKES_CLIENTS, TAKES_CLIENTS_CHOICES,
+  TERM_ROLE_SUMMARIES, withRules,
   type TeamTerms, type TermRole,
 } from "@/lib/team-terms";
 
-/** How many people the salon pays for now, for the cost of a change. `people` is missing when it couldn't be loaded. */
-export type SalonCost = { people?: number; every: BillingPeriod; isPaying: boolean };
+/** What the salon has now, for the cost of a change. The counts are missing when they couldn't be loaded. */
+export type SalonCost = {
+  /** Bookable people it covers, with its owner. */
+  people?: number;
+  freeAccounts?: number;
+  every: BillingPeriod;
+  /** Whether Teams was given to the owner, so that nothing is charged. */
+  isGiven: boolean;
+};
 
 export function Choices<T extends string>({ name, legend, options, value, label, detail, onChange, locked = false }: {
   name: string;
@@ -49,16 +57,13 @@ export function Choices<T extends string>({ name, legend, options, value, label,
   );
 }
 
-/**
- * The three things the salon chooses for someone, and what they do to its bill before anything is sent.
- * Everyone on a team has Pro, so that isn't one of them.
- */
+/** What the salon chooses for someone, and what that does to its bill before anything is sent. */
 export function TermsFields({ roles, initial, cost, current, adding = 1, rents = false, onEmployment, children, onlyRents = false }: {
   roles: readonly TermRole[];
   initial: TeamTerms;
   cost: SalonCost;
-  /** Set for someone who's already on the team. `hasSeat` is whether the salon pays for them now. */
-  current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; hasSeat: boolean };
+  /** Set for someone who's already on the team. `hasSeat` is whether they use one of its seats now. */
+  current?: { sharesBook: boolean; keepsClients: boolean; billing: string | null; hasSeat: boolean; isFree: boolean };
   /** How many people are being invited on these terms. */
   adding?: number;
   /** Whether a contract keeps them a booth renter. */
@@ -66,21 +71,23 @@ export function TermsFields({ roles, initial, cost, current, adding = 1, rents =
   onEmployment?: (type: TeamTerms["employment_type"]) => void;
   /** More to choose about how they work, right after that. */
   children?: ReactNode;
-  /** Whether they're not joining BlendIQ, so there's no role to have or Pro to pay for. */
+  /** Whether they're not joining BlendIQ, so there's no role to have or seat to pay for. */
   onlyRents?: boolean;
 }) {
   const [terms, setTerms] = useState(() => withRules(initial));
   const choose = (change: Partial<TeamTerms>) => setTerms((now) => withRules({ ...now, ...change }));
   const locked = terms.employment_type === "commission";
-  const pays = terms.billing === "organization";
-  const { people, every, isPaying } = cost;
+  const isFree = !terms.takes_clients;
+  const pays = !isFree && terms.billing === "organization";
+  const { people, freeAccounts, every, isGiven } = cost;
   const added = Number(pays) * adding - Number(current?.hasSeat ?? false);
   const [before, after] = people === undefined ? [] : [teamCents(people, every), teamCents(people + added, every)];
-  const [discount, newDiscount] = [teamDiscount(people ?? 0), teamDiscount((people ?? 0) + added)];
+  const otherFree = freeAccounts === undefined ? undefined : freeAccounts - Number(current?.isFree ?? false);
+  const isFull = isFree && otherFree !== undefined ? freeAccountsFull(otherFree, adding) : null;
   // The database decides. This only says what to expect.
   const asks = current && (
     (sharesBook(terms) && (!current.sharesBook || !current.keepsClients)) ||
-    (!pays && current.billing !== "individual")
+    (!pays && !isFree && current.billing !== "individual")
   );
   return (
     <div className="space-y-5">
@@ -99,45 +106,56 @@ export function TermsFields({ roles, initial, cost, current, adding = 1, rents =
         name="role" legend="Role" options={roles} value={terms.role} label={roleLabel}
         detail={TERM_ROLE_SUMMARIES[terms.role]} onChange={(role) => choose({ role })}
       />
-      <Choices
-        name="billing" legend="Who pays for their BlendIQ Pro" options={BILLING_CHOICES} value={terms.billing} locked={locked}
-        label={(choice) => BILLING_LABELS[choice]}
-        detail={locked ? "The organization always pays for people on commission."
-          : pays ? "The salon pays while they’re on the team."
-          : "They pay for it themselves, and keep it if they leave."}
-        onChange={(billing) => choose({ billing })}
-      />
+      {terms.role === "admin" && (
+        <Choices
+          name="takes_clients" legend="Do they take clients?" options={TAKES_CLIENTS} value={terms.takes_clients ? "yes" : "no"}
+          label={(choice) => TAKES_CLIENTS_CHOICES[choice].label} detail={TAKES_CLIENTS_CHOICES[terms.takes_clients ? "yes" : "no"].summary}
+          onChange={(choice) => choose({ takes_clients: choice === "yes" })}
+        />
+      )}
+      {!isFree && (
+        <Choices
+          name="billing" legend="Who pays for their BlendIQ" options={BILLING_CHOICES} value={terms.billing} locked={locked}
+          label={(choice) => BILLING_LABELS[choice]}
+          detail={locked ? "The organization always pays for people on commission."
+            : pays ? "They use one of the salon’s seats while they’re on the team."
+            : "They pay for a Pro plan of their own, don’t use a seat, and keep it if they leave."}
+          onChange={(billing) => choose({ billing })}
+        />
+      )}
       <div role="status" className="space-y-1 rounded-lg border border-primary/25 bg-primary/5 p-3.5 text-sm">
-        <p className="font-semibold">{every === "year" ? "Yearly" : "Monthly"} cost</p>
-        {added === 0 || before === undefined || after === undefined ? (
+        <p className="font-semibold">{isFree ? "Free account" : every === "year" ? "Yearly cost" : "Monthly cost"}</p>
+        {isFree && (
+          isFull ? <p className="font-medium text-destructive">{isFull}</p>
+          : <p>
+              They don’t take clients, so they don’t use a seat.
+              {otherFree !== undefined && ` The salon would have ${otherFree + adding} of its ${FREE_ACCOUNTS} free accounts.`}
+            </p>
+        )}
+        {before === undefined || after === undefined ? (
+          <p>Couldn’t load what the salon pays now. Billing has the total.</p>
+        ) : isGiven ? (!isFree && <p>The salon has Teams at no cost, so nothing is charged.</p>)
+        : after !== before ? (
           <p className="tabular-nums">
-            {added === 0
-              ? `Nothing changes for the salon${before === undefined ? "." : `: ${formatCents(before)} a ${every}.`}`
-              : "Couldn’t load what the salon pays now. Billing has the total."}
+            {formatCents(before)} → {formatCents(after)} ({after < before ? "−" : "+"}{formatCents(Math.abs(after - before))} a {every})
           </p>
         ) : (
-          <>
-            <p className="tabular-nums">
-              {formatCents(before)} → {formatCents(after)} ({after < before ? "−" : "+"}{formatCents(Math.abs(after - before))} a {every})
-            </p>
-            <p className="text-muted-foreground">
-              {newDiscount === discount
-                ? `The team discount stays at ${discount}%, off the salon’s whole bill.`
-                : `The team discount goes from ${discount}% to ${newDiscount}%, off the salon’s whole bill.`}
-              {adding > 1 && ` That’s once all ${adding} have accepted.`}
-            </p>
-          </>
+          <p className="tabular-nums">
+            {added > 0 ? "They’re included in Teams, so it stays at" : "Nothing changes for the salon:"} {formatCents(before)} a {every}.
+          </p>
         )}
-        {!pays && (
+        {!isGiven && !isFree && pays && (
+          <p className="text-muted-foreground">
+            Teams includes {INCLUDED_SEATS} bookable people, with the owner. Each one after that is {seatPriceOf(every)} a {every}.
+            {adding > 1 && ` The total is for once all ${adding} have accepted.`}
+          </p>
+        )}
+        {!pays && !isFree && (
           <p className="text-muted-foreground">
             {adding > 1 ? "Each pays" : "They pay"} {monthlyPrice("pro")} a month themselves, unless they already have Pro. The team’s pages open for them once it has started.
           </p>
         )}
-        {added > 0 && !isPaying && (
-          <p className="text-muted-foreground">
-            The salon’s billing isn’t on yet. Nothing is charged, and their Pro doesn’t start, until you turn it on under Billing.
-          </p>
-        )}
+        {isFree && current?.hasSeat && <p className="text-muted-foreground">They give up their seat, and the Pro that comes with it, right away.</p>}
       </div>
       {asks && (
         <p className="text-sm text-muted-foreground">

@@ -15,11 +15,11 @@ import {
 import { acceptWithCard, startHandoverCard } from "@/lib/salon-handover";
 import { settleAfterChange, settleSalonPlan } from "@/lib/salon-plans";
 import { callTeam } from "@/lib/team-functions";
-import { BILLING_CHOICES, TEAM_MEMBERSHIP, termArguments, termsFrom, termsOf, withRules, type TeamTerms } from "@/lib/team-terms";
+import { TEAM_MEMBERSHIP, termArguments, termsFrom, termsOf, type TeamTerms } from "@/lib/team-terms";
 import { formText } from "@/lib/utils";
 
 /** Reloads the members either way, since a refusal often means someone else changed them first. */
-async function changeOrganization(organizationId: string, name: string, args: Record<string, string>) {
+async function changeOrganization(organizationId: string, name: string, args: Record<string, string | boolean>) {
   const { user: sender, membership: { organizationName } } = await requireOrganizationManager(organizationId);
   const result = await callTeam(name, args);
   // Every page of the workspace, as the menu, the bill and the calendar follow from who's on the team.
@@ -35,7 +35,7 @@ const notEmailed: Record<Exclude<InvitationEmailResult, "sent">, string> = {
 };
 const letThemKnow = "Let them know to sign in here or in BlendIQ to accept it.";
 
-const chooseAll = "Choose an employment type, a role and who pays for their Pro.";
+const chooseAll = "Choose an employment type, a role and who pays for their BlendIQ.";
 
 /** Emails a few at a time, as the mail server only takes so many at once. */
 async function inTurn<T, R>(items: T[], work: (item: T) => Promise<R>) {
@@ -124,7 +124,7 @@ export async function changeTerms(
   return terms ? saveTerms(organizationId, memberId, terms) : { error: chooseAll };
 }
 
-/** Only who pays for their Pro, from the billing page. The rest stays as it is now. */
+/** Only who pays for them, from the billing page. The rest stays as it is now. */
 export async function changeSeat(
   organizationId: string, memberId: string, _: FormResult, form: FormData,
 ): Promise<FormResult> {
@@ -134,20 +134,9 @@ export async function changeSeat(
   if (!now) return { error: "Choose their employment type and role under Team first." };
   form.set("role", now.role);
   form.set("employment_type", now.employment_type);
+  form.set("takes_clients", now.takes_clients ? "yes" : "no");
   const terms = termsFrom(form);
-  return terms ? saveTerms(organizationId, memberId, withRules(terms)) : { error: "Choose who pays for their Pro." };
-}
-
-/** Whether the salon or the owner pays for the owner's own Pro. */
-export async function changeOwnerBilling(organizationId: string, _: FormResult, form: FormData): Promise<FormResult> {
-  const billing = BILLING_CHOICES.find((choice) => choice === formText(form, "billing"));
-  if (!billing) return { error: "Choose who pays for your BlendIQ." };
-  const { error } = await changeOrganization(organizationId, "set_owner_billing", {
-    p_organization_id: organizationId, p_billing: billing,
-  });
-  if (error) return { error };
-  await settleAfterChange(organizationId);
-  return { success: billing === "organization" ? "The salon pays for your Pro while its billing is on." : "You pay for your own Pro now." };
+  return terms ? saveTerms(organizationId, memberId, terms) : { error: "Choose who pays for their BlendIQ." };
 }
 
 export async function removeMember(organizationId: string, memberId: string): Promise<FormResult> {
@@ -218,7 +207,7 @@ export async function retryUnpaid(organizationId: string): Promise<FormResult> {
   revalidatePath(organizationPath(organizationId), "layout");
   return (await getTeamPlan(organizationId))?.unpaid_people
     ? { error: "The payment didn’t go through. Update the payment method below, or pay the open invoice." }
-    : { success: "That’s paid. Everyone the salon pays for has Pro." };
+    : { success: "That’s paid. Everyone with a seat has Pro." };
 }
 
 /** Takes the signed-in person off a team. */
@@ -237,7 +226,7 @@ export async function createSalon(id: string, _: FormResult, form: FormData): Pr
   const { data, error } = await callTeam("create_team", { p_organization_id: id, p_name: formText(form, "name") });
   if (error) return { error };
   revalidatePath("/account", "layout");
-  // Without Pro of their own, turning on the salon's billing is what opens the rest.
+  // Turning on Teams is what opens the rest, unless it was given to them.
   const place = (data as { teams?: MyPlace[] } | null)?.teams?.find(({ organization_id: mine }) => mine === id);
   redirect(`${organizationPath(id)}/${place?.is_covered === false ? "billing" : "settings"}?new`);
 }
