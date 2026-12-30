@@ -3041,6 +3041,7 @@ test("refusals from the team functions are repeated and other failures stay priv
   assert.equal(logged.mock.callCount(), 1);
 });
 
+const salonData = () => importTS("lib/salon-data.ts", { "@/lib/booth-rentals": importTS("lib/booth-rentals.ts") });
 // Run the actions of a salon's workspace, recording each database function they call.
 function salonActions(respond = () => new Response(null, { status: 204 })) {
   const calls = [];
@@ -3055,7 +3056,7 @@ function salonActions(respond = () => new Response(null, { status: 204 })) {
     "@/lib/auth": { requireUser: async () => account.user },
     "@/lib/booth-rentals": booths,
     "@/lib/organizations": { organizationPath: (id) => "/organizations/" + id },
-    "@/lib/salon-data": importTS("lib/salon-data.ts", { "@/lib/booth-rentals": booths }),
+    "@/lib/salon-data": salonData(),
     "@/lib/team-functions": teamFunctions(), "@/lib/utils": utils,
   });
   return { ...actions, calls };
@@ -3098,10 +3099,30 @@ test("a salon's texts only use what can be filled in, and fit in one text", asyn
   // Pasted curly quotes and dashes would cut a text short, so they're made plain. The others stay.
   await save("reminder", { text: "We’re ready – {{ client_first_name }}" });
   assert.deepEqual(calls.at(-1)[1].p_changes, { text_templates: { booked: "Booked!", reminder: "We're ready - {{ client_first_name }}" } });
-  await save("reminder", { text: "New", use_default: "yes" });
+  const { TEXT_TEMPLATES } = salonData();
+  await save("reminder", { text: ` ${TEXT_TEMPLATES.find(({ id }) => id === "reminder").standard}\n` });
   assert.deepEqual(calls.at(-1)[1].p_changes, { text_templates: { booked: "Booked!" } });
   await saveTexts(team, {}, formOf({ sends_texts: "yes", confirmations: "yes", changes: "yes", waitlist: "yes" }));
   assert.deepEqual(calls.at(-1)[1].p_changes, { sends_texts: true, text_kinds: { cancellations: false, reminders: false } });
+  // The page hides the kinds then, and still sends them.
+  await saveTexts(team, {}, formOf({ confirmations: "yes", changes: "yes", cancellations: "yes", reminders: "yes" }));
+  assert.deepEqual(calls.at(-1)[1].p_changes, { sends_texts: false, text_kinds: { waitlist: false } });
+});
+
+test("a text's variables can be shown as chips, and filled in for a preview", () => {
+  const { TEXT_KINDS, TEXT_TEMPLATES, templateParts, templateProblem, sampleText, textLength } = salonData();
+  assert.deepEqual(templateParts("Hi {{ client_first_name }}{{appointment_time}}, {{nope}} }}"), [
+    "Hi ", { variable: "client_first_name" }, { variable: "appointment_time" }, ", {{nope}} }}",
+  ]);
+  assert.deepEqual(templateParts(""), []);
+  assert.equal(sampleText(" {{client_name}}, {{appointment_date}} {{nope}}\n"), "Maya Rivera, Tuesday, Nov. 10th {{nope}}");
+  assert.equal(textLength("{{client_name}} [€]"), "Alexandria Montgomery [€]".length + 3);
+  for (const { id, kind, standard } of TEXT_TEMPLATES) {
+    assert.ok(TEXT_KINDS.some((one) => one.id === kind), id);
+    assert.equal(templateProblem(standard), null, id);
+    // What the editor reads back from its chips is what it was given.
+    assert.equal(templateParts(standard).map((part) => part.variable ? `{{${part.variable}}}` : part).join(""), standard);
+  }
 });
 
 test("services, stock, commission and rent are checked before they're saved", async () => {

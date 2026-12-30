@@ -91,12 +91,17 @@ export function Panels({ children }: { children: ReactNode }) {
 }
 
 /** A yes or no that goes along with a form. */
-export function Toggle({ name, label, detail, defaultChecked, disabled }: {
+export function Toggle({ name, label, detail, defaultChecked, disabled, onChange }: {
   name: string; label: string; detail?: string; defaultChecked?: boolean; disabled?: boolean;
+  /** For showing what goes with it. The form still reads the checkbox. */
+  onChange?: (isOn: boolean) => void;
 }) {
   return (
     <label className={cn("flex items-start gap-3 text-sm", disabled ? "opacity-60" : "cursor-pointer")}>
-      <input type="checkbox" name={name} value="yes" defaultChecked={defaultChecked} disabled={disabled} className="mt-0.5 size-4 shrink-0 accent-primary" />
+      <input
+        type="checkbox" name={name} value="yes" defaultChecked={defaultChecked} disabled={disabled}
+        onChange={onChange && ((event) => onChange(event.target.checked))} className="mt-0.5 size-4 shrink-0 accent-primary"
+      />
       <span>
         <span className="block font-medium">{label}</span>
         {detail && <span className="text-muted-foreground">{detail}</span>}

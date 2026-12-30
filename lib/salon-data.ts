@@ -9,21 +9,24 @@ export const TEXT_KINDS = [
   { id: "waitlist", label: "Waitlist openings", detail: "When a time frees up for someone waiting." },
 ] as const;
 
+export type TextKind = (typeof TEXT_KINDS)[number]["id"];
+
 /**
- * The texts a salon can word itself, with what they say otherwise. The keys and the wording are the
- * app's, from lib/src/features/scheduler/appointment_sms.dart. `reminder` is sent by the database.
+ * The texts a salon can word itself, with the switch each goes with and what it says otherwise. The
+ * keys and the wording are the app's, from lib/src/features/scheduler/appointment_sms.dart.
+ * `reminder` is sent by the database. Waitlist texts can't be reworded.
  */
 export const TEXT_TEMPLATES = [
-  { id: "booked", label: "Appointment booked", standard: "Hi {{client_first_name}}, {{stylist_first_name}} booked an appointment for you on {{appointment_date}} at {{appointment_time}}. Contact your stylist with any questions." },
-  { id: "seriesBooked", label: "Recurring series booked", standard: "Hi {{client_first_name}}, {{stylist_first_name}} booked recurring appointments for you starting {{appointment_date}} at {{appointment_time}}." },
-  { id: "rescheduled", label: "Appointment rescheduled", standard: "Hi {{client_first_name}}, your appointment has been rescheduled to {{appointment_date}} at {{appointment_time}}." },
-  { id: "cancelled", label: "Appointment canceled", standard: "Hi {{client_first_name}}, your appointment on {{appointment_date}} at {{appointment_time}} has been canceled. Please contact your stylist to rebook." },
-  { id: "seriesCancelled", label: "Recurring series canceled", standard: "Hi {{client_first_name}}, your recurring appointments from {{appointment_date}} at {{appointment_time}} onward have been canceled. Please contact your stylist to rebook." },
-  { id: "bookingConfirmed", label: "Booking approved", standard: "Hi {{client_name}}, your online booking request has been confirmed! See you on {{appointment_date}} at {{appointment_time}}." },
-  { id: "bookingRescheduled", label: "Booking rescheduled", standard: "Hi {{client_first_name}}, your online booking request has been rescheduled to {{appointment_date}} at {{appointment_time}}." },
-  { id: "bookingDenied", label: "Booking denied", standard: "Hi {{client_first_name}}, your booking request for {{appointment_date}} at {{appointment_time}} could not be accepted. Please contact your stylist to rebook." },
-  { id: "reminder", label: "Reminder", standard: "Reminder: You have an upcoming appointment with {{stylist_first_name}} on {{appointment_date}} at {{appointment_time}}" },
-] as const;
+  { id: "booked", kind: "confirmations", label: "Appointment booked", standard: "Hi {{client_first_name}}, {{stylist_first_name}} booked an appointment for you on {{appointment_date}} at {{appointment_time}}. Contact your stylist with any questions." },
+  { id: "seriesBooked", kind: "confirmations", label: "Recurring series booked", standard: "Hi {{client_first_name}}, {{stylist_first_name}} booked recurring appointments for you starting {{appointment_date}} at {{appointment_time}}." },
+  { id: "rescheduled", kind: "changes", label: "Appointment rescheduled", standard: "Hi {{client_first_name}}, your appointment has been rescheduled to {{appointment_date}} at {{appointment_time}}." },
+  { id: "cancelled", kind: "cancellations", label: "Appointment canceled", standard: "Hi {{client_first_name}}, your appointment on {{appointment_date}} at {{appointment_time}} has been canceled. Please contact your stylist to rebook." },
+  { id: "seriesCancelled", kind: "cancellations", label: "Recurring series canceled", standard: "Hi {{client_first_name}}, your recurring appointments from {{appointment_date}} at {{appointment_time}} onward have been canceled. Please contact your stylist to rebook." },
+  { id: "bookingConfirmed", kind: "confirmations", label: "Booking approved", standard: "Hi {{client_name}}, your online booking request has been confirmed! See you on {{appointment_date}} at {{appointment_time}}." },
+  { id: "bookingRescheduled", kind: "changes", label: "Booking rescheduled", standard: "Hi {{client_first_name}}, your online booking request has been rescheduled to {{appointment_date}} at {{appointment_time}}." },
+  { id: "bookingDenied", kind: "cancellations", label: "Booking denied", standard: "Hi {{client_first_name}}, your booking request for {{appointment_date}} at {{appointment_time}} could not be accepted. Please contact your stylist to rebook." },
+  { id: "reminder", kind: "reminders", label: "Reminder", standard: "Reminder: You have an upcoming appointment with {{stylist_first_name}} on {{appointment_date}} at {{appointment_time}}" },
+] as const satisfies readonly { id: string; kind: TextKind; label: string; standard: string }[];
 export const TEXT_VARIABLES = {
   client_first_name: "Client first name",
   client_name: "Client full name",
@@ -31,26 +34,55 @@ export const TEXT_VARIABLES = {
   appointment_date: "Appointment date",
   appointment_time: "Appointment time",
 } as const;
+export type TextVariable = keyof typeof TEXT_VARIABLES;
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}|\{\{|\}\}/g;
+
+/** A text in the order it's read: its words, and the variables between them. */
+export function templateParts(template: string) {
+  const parts: (string | { variable: TextVariable })[] = [];
+  let start = 0;
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    if (!match[1] || !Object.hasOwn(TEXT_VARIABLES, match[1])) continue;
+    if (match.index > start) parts.push(template.slice(start, match.index));
+    parts.push({ variable: match[1] as TextVariable });
+    start = match.index + match[0].length;
+  }
+  if (start < template.length) parts.push(template.slice(start));
+  return parts;
+}
+
+const fillIn = (template: string, values: Record<TextVariable, string>) =>
+  templateParts(template).map((part) => (typeof part === "string" ? part : values[part.variable])).join("").trim();
+
+/** What a client could get, to show while a text is being written. */
+export const sampleText = (template: string) => fillIn(template, {
+  client_first_name: "Maya", client_name: "Maya Rivera", stylist_first_name: "Jordan",
+  appointment_date: "Tuesday, Nov. 10th", appointment_time: "2:30 PM",
+});
 
 // The longest a value usually is, to measure a text the way most clients will get it.
-const LONGEST: Record<string, string> = {
+const LONGEST: Record<TextVariable, string> = {
   client_first_name: "Alexandria", client_name: "Alexandria Montgomery", stylist_first_name: "Alexandria",
   appointment_date: "Wednesday, Sept. 23rd", appointment_time: "12:45 PM",
 };
-const SEGMENT = 160;
+export const TEXT_LIMIT = 160;
+
+/** How long a text can get once it's filled in. */
+export function textLength(template: string) {
+  const filled = fillIn(template, LONGEST);
+  // Phones count these twice, and anything outside plain text cuts the whole message to 70 characters.
+  return filled.length + (filled.match(/[\^{}\\[\]~|€]/g)?.length ?? 0);
+}
 
 /** Why a text can't be used, or null. It has to fit in one text, as each one is paid for. */
 export function templateProblem(template: string) {
   if (!template.trim()) return "Enter a message, or use the default.";
-  const placeholder = /\{\{\s*([a-z_]+)\s*\}\}|\{\{|\}\}/g;
-  for (const [, key] of template.matchAll(placeholder)) {
+  for (const [, key] of template.matchAll(PLACEHOLDER)) {
     if (!key) return "Complete the variable or remove its braces.";
     if (!Object.hasOwn(TEXT_VARIABLES, key)) return `Unknown variable: ${key}.`;
   }
-  const filled = template.replace(placeholder, (match, key) => LONGEST[key] ?? match).trim();
-  // Phones count these twice, and anything outside plain text cuts the whole message to 70 characters.
-  const length = filled.length + (filled.match(/[\^{}\\[\]~|€]/g)?.length ?? 0);
-  return length > SEGMENT ? `This can reach ${length} characters. Keep it to ${SEGMENT}, so it sends as one text.` : null;
+  const length = textLength(template);
+  return length > TEXT_LIMIT ? `This can reach ${length} characters. Keep it to ${TEXT_LIMIT}, so it sends as one text.` : null;
 }
 
 /** Curly quotes and long dashes would cut a text to 70 characters, and people paste them in without knowing. */
