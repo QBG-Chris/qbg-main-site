@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import { Check, Copy, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { appButtonClass } from "./app-ui";
+import { appButtonClass, appDoneClass, appPanelClass } from "./app-ui";
 import { formulaColor, formulaNamed, hairColors, recipeOf, shadeColor, tones, weigh, type Formula, type HairColor, type Tone } from "./formulas";
 import HairSwatch, { ChartSwatch } from "./hair-swatch";
 
@@ -171,10 +171,10 @@ export default function FormulaDemo() {
           }}
         />
 
-        <div className="blendiq-app relative z-2 self-start rounded-2xl border border-(--app-border) bg-(--app-card)! p-4 text-sm leading-[1.4] shadow-xl shadow-black/10 sm:p-5">
+        <div className={cn(appPanelClass, "relative z-2 self-start p-4 shadow-xl shadow-black/10 sm:p-5")}>
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h4 className="text-lg leading-snug font-bold">{chosen.name}</h4>
+              <h4 className="text-xl leading-snug font-extrabold tracking-[-0.5px]">{chosen.name}</h4>
               <p className="text-[13px] text-(--app-muted)">{color.name} · Level {level} · {tone}</p>
             </div>
             <button
@@ -182,7 +182,7 @@ export default function FormulaDemo() {
               aria-label="Copy formula"
               title="Copy formula"
               onClick={copy}
-              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-[10px] border border-(--app-border) transition-colors hover:bg-(--app-idle)"
+              className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-(--app-muted)/35 transition-colors hover:bg-(--app-idle)"
             >
               <Copy aria-hidden="true" className="size-4.5" />
             </button>
@@ -190,7 +190,7 @@ export default function FormulaDemo() {
           <div className="mt-3 grid items-center gap-x-8 gap-y-4 sm:grid-cols-[12.5rem_minmax(0,1fr)]">
             <BowlOnScale formula={chosen} batch={batch} />
             <div>
-              {chosen.pretone && <p className="mb-2 rounded-[8px] bg-(--app-idle) px-3 py-2 text-[13px]"><b>First,</b> pretone with {chosen.pretone}.</p>}
+              {chosen.pretone && <p className="mb-2 rounded-[10px] bg-(--app-idle) px-3 py-2 text-[13px]"><b>First,</b> pretone with {chosen.pretone}.</p>}
               <ul className="divide-y divide-(--app-border)">
                 {weigh(chosen, batch).map(({ shade, grams }) => <Weight key={shade} name={`SEQ ${shade}`} grams={grams} color={shadeColor(shade)} />)}
                 <Weight name="Developer" grams={batch} color={developerColor} />
@@ -203,7 +203,7 @@ export default function FormulaDemo() {
                   setSaved([...saved, recipe]);
                   setNews(`${chosen.name} is on Dana’s profile now, so next time you won’t have to look it up.`);
                 }}
-                className={cn(appButtonClass, "mt-3 w-full transition-colors", isSaved ? "cursor-default bg-(--app-success-soft) text-(--app-success)" : "cursor-pointer")}
+                className={cn(appButtonClass, "mt-3 w-full transition-colors", isSaved ? cn("cursor-default", appDoneClass) : "cursor-pointer")}
               >
                 {isSaved ? <><Check aria-hidden="true" className="size-4" />Saved to Dana</> : "Save to Dana"}
               </button>

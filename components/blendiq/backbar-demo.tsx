@@ -1,9 +1,10 @@
 "use client";
 
 import { Fragment, useRef, useState } from "react";
-import { Package, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import BackbarShelf from "./backbar-shelf";
+import { appPanelClass } from "./app-ui";
+import BackbarShelf, { ProductPicture } from "./backbar-shelf";
 import { colorVisits, costOf, openingStock, productOf, products, runningLow, takeFormula, type ColorVisit, type Product } from "./backbar-stock";
 import { dollars } from "./finance-month";
 import VisitRow from "./visit-row";
@@ -11,7 +12,7 @@ import VisitRow from "./visit-row";
 /** How many are bought when something is restocked. */
 const bought = 2;
 const help = "Check someone out and watch the shelf.";
-const panelClass = "blendiq-app rounded-2xl border border-(--app-border) bg-(--app-card)! px-4 pt-4 pb-1 text-sm leading-[1.4]";
+const panelClass = cn(appPanelClass, "px-4 pt-4 pb-1");
 const listed = new Intl.ListFormat("en-US");
 
 /** Checking a client out takes their formula off the shelf, and what runs low goes on the shopping list. */
@@ -60,7 +61,7 @@ export default function BackbarDemo() {
       {/* On a small screen the shelf is right under the visits, so it's in sight when one is checked out. */}
       <div className="mt-7 grid grid-cols-1 gap-x-5 gap-y-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className={panelClass}>
-          <h4 className="text-[15px] font-bold">Color visits</h4>
+          <h4 className="text-base font-bold">Color visits</h4>
           <ul className="divide-y divide-(--app-border)">
             {colorVisits.map((visit) => {
               const isDone = done.includes(visit.client);
@@ -99,12 +100,12 @@ export default function BackbarDemo() {
         <BackbarShelf products={products} stock={stock} className="grid-cols-4 lg:-order-1 lg:col-span-2 lg:-mb-2 lg:grid-cols-8" />
 
         <div className={panelClass}>
-          <h4 ref={list} tabIndex={-1} className="text-[15px] font-bold outline-none">Shopping list</h4>
+          <h4 ref={list} tabIndex={-1} className="text-base font-bold outline-none">Shopping list</h4>
           <p className="text-[13px] text-(--app-muted)">Products go here on their own when they reach your low-stock number.</p>
           <ul className="mt-1.5 divide-y divide-(--app-border)">
             {low.map((product) => (
               <li key={product.id} className="flex items-center gap-3 py-2 motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:slide-in-from-top-2">
-                <Package aria-hidden="true" className="size-5 shrink-0 text-(--app-accent)" />
+                <ProductPicture product={product} count={stock[product.id]} />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{product.name}</p>
                   <p className="text-[13px] text-(--app-muted)">{stock[product.id]} left · {product.type}</p>
@@ -113,7 +114,7 @@ export default function BackbarDemo() {
                   type="button"
                   aria-label={`Restock ${product.name}`}
                   onClick={() => restock(product)}
-                  className="min-h-11 shrink-0 cursor-pointer rounded-[10px] px-3 font-bold text-(--app-on-selected) transition-colors hover:bg-(--app-selected)"
+                  className="min-h-11 shrink-0 cursor-pointer rounded-[14px] px-3 font-bold text-(--app-accent) transition-colors hover:bg-(--app-selected)"
                 >
                   Restock
                 </button>

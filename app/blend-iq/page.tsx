@@ -5,7 +5,9 @@ import ApplyButton from "@/components/blendiq/apply-button";
 import { BillingSwitch, PlanPeriod, PlanPrice, SeatPrice } from "@/components/blendiq/billing-switch";
 import DemoShowcase from "@/components/blendiq/demo-showcase";
 import { ClientVaultPreview, DashboardPreview } from "@/components/blendiq/hero-screens";
+import ImportExport from "@/components/blendiq/import-export";
 import LevelBands from "@/components/blendiq/level-bands";
+import PaymentProviders from "@/components/blendiq/payment-providers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FREE_ACCOUNTS, FREE_FEATURES, monthlyPrice, PLANS, seatPriceOf } from "@/lib/plan";
@@ -101,21 +103,47 @@ export default function BlendIqPage() {
         </div>
       </section>
 
-      <section aria-labelledby="import-title" className={cn(sectionClass, "border-t border-border bg-card/60")}>
-        <div className="qbg-container">
-          <div data-reveal className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
-            <h2 id="import-title" className="blendiq-heading max-w-md">
-              Bring your clients with you
-            </h2>
-            <div className="space-y-4.5 text-lg leading-8 text-pretty">
+      <section aria-labelledby="payments-title" className={cn(sectionClass, "border-t border-border")}>
+        <div className="qbg-container grid items-center gap-x-16 gap-y-12 lg:grid-cols-2">
+          <div data-reveal>
+            <h2 id="payments-title" className="blendiq-heading max-w-md">Bring your own payment provider</h2>
+            <div className="mt-6 max-w-xl space-y-4.5 text-lg leading-8 text-pretty">
               <p>
-                Import clients, appointments, sales history, products, services and expenses from a GlossGenius, Vagaro, Square,
-                BackbarPro, Boulevard, Fresha or Booksy export, or from any spreadsheet.
+                BlendIQ doesn’t lock you in to one company for card payments. Connect your Stripe account, your Square account,
+                or both. Use one you already have, or open a new one.
               </p>
               <p className="text-muted-foreground">
-                You check the columns and review everything before it’s saved. If it doesn’t look right, undo it.
+                Your money goes to your own account, and Stripe and Square charge their usual fees. Switch or disconnect whenever you
+                like.
               </p>
             </div>
+          </div>
+          <div data-reveal className="[--reveal-delay:100ms]">
+            <PaymentProviders />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="data-title" className={cn(sectionClass, "border-t border-border bg-card/60")}>
+        <div className="qbg-container grid items-center gap-x-16 gap-y-12 lg:grid-cols-2">
+          <div data-reveal>
+            <h2 id="data-title" className="blendiq-heading">
+              <span className="block">Easy to move in.</span> <span className="block">Easy to move out.</span>
+            </h2>
+            <div className="mt-6 max-w-xl space-y-4.5 text-lg leading-8 text-pretty">
+              <p>
+                <b>Import</b> clients, appointments, sales history, products, services and expenses from a GlossGenius, Vagaro, Square,
+                BackbarPro, Boulevard, Fresha or Booksy export, or from any spreadsheet. You review everything before it’s saved, and
+                you can undo it.
+              </p>
+              <p>
+                <b>Export</b> your clients, appointments, backbar, bookings and finances whenever you like. They download as CSV files
+                that open in Excel, Numbers or Google Sheets.
+              </p>
+            </div>
+          </div>
+          <div data-reveal className="[--reveal-delay:100ms] lg:order-first">
+            <ImportExport className="mx-auto max-w-lg" />
           </div>
         </div>
       </section>

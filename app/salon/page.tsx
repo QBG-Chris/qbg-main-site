@@ -95,22 +95,6 @@ export default function SalonPage() {
           </div>
         </div>
       </section>
-
-      <section className="border-t border-border bg-card/50 py-14 sm:py-16" aria-labelledby="opening-updates-heading">
-        <div className="qbg-container">
-          <div className="mx-auto max-w-2xl text-center" data-reveal>
-            <p className="qbg-eyebrow">Getting ready to welcome you</p>
-            <h2 id="opening-updates-heading" className="qbg-heading mt-4">
-              Good things are taking shape.
-            </h2>
-            <p className="mt-5 text-lg leading-8 text-muted-foreground">
-              We’re working toward opening day. Our opening date, salon services,
-              and booking details will be shared here as we get closer.
-              Follow us on Instagram for updates along the way.
-            </p>
-          </div>
-        </div>
-      </section>
     </main>
   );
 }

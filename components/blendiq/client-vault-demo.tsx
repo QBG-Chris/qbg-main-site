@@ -2,16 +2,16 @@
 
 import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
-  Cake, FlaskConical, History, Image as ImageIcon, ListFilter, NotebookPen, Package, Phone, RotateCcw, Scissors, Search,
+  Cake, FlaskConical, History, Images, ListFilter, NotebookPen, Phone, RotateCcw, Scissors, Search,
   TriangleAlert, UserX, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AppAvatar, appButtonClass } from "./app-ui";
-import { productOf } from "./backbar-stock";
+import { AppAvatar, AppSectionTitle, appButtonClass, appCardClass, appPillClass, appWarningClass } from "./app-ui";
 import BeforeAfter from "./before-after";
 import { BoxFront, boxInsideClass, PaperCard } from "./client-box";
-import { clients, isPatchTestOld, lastSeen, risks, today, type Client, type Note, type Risk, type Service } from "./client-cards";
+import { clients, isPatchTestOld, lastSeen, risks, today, type Client, type Note, type Risk } from "./client-cards";
 import { dollars } from "./finance-month";
+import SavedService from "./saved-service";
 
 const openingClient = clients.find(({ name }) => name === "Dana Kowalski")!;
 const help = "Pull a card out of the box, or type a name to find it.";
@@ -25,7 +25,7 @@ const dayOf = (date: string) => (date === today ? "Today" : shortDay.format(Date
 /** The part of each card that shows behind the next one, and how far a card that's put away drops, in rem. */
 const [cardGap, boxDepth] = [2.375, 6];
 const riskColors: Record<Risk, string> = { "Low risk": "", "Moderate risk": "bg-amber-400", "High risk": "bg-red-500" };
-const riskTextColors: Record<Risk, string> = { "Low risk": "", "Moderate risk": "text-(--app-warning)", "High risk": "text-(--status-error-ink)" };
+const riskTextColors: Record<Risk, string> = { "Low risk": "", "Moderate risk": "text-(--status-warning-ink)", "High risk": "text-(--status-error-ink)" };
 
 /** A box of client cards to look through. The one that's pulled opens as that client's profile in the app. */
 export default function ClientVaultDemo() {
@@ -212,12 +212,12 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
   const noShows = visits.filter(({ status }) => status === "No-show").length;
 
   return (
-    <div className="blendiq-app rounded-2xl border border-(--app-border) p-3 text-sm leading-[1.4] shadow-xl shadow-black/25 motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:slide-in-from-bottom-6 sm:p-4 lg:motion-safe:slide-in-from-bottom-0 lg:motion-safe:slide-in-from-left-10">
+    <div className="blendiq-app rounded-[28px] border border-(--app-border) p-3 text-sm leading-[1.4] shadow-xl shadow-black/25 motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:slide-in-from-bottom-6 sm:p-4 lg:motion-safe:slide-in-from-bottom-0 lg:motion-safe:slide-in-from-left-10">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 p-1">
         <div className="flex min-w-56 flex-1 items-center gap-3.5">
           <AppAvatar className="size-13 text-base">{initialsOf(client)}</AppAvatar>
           <div>
-            <h4 className="flex items-center gap-2 text-xl leading-snug font-bold">
+            <h4 className="flex items-center gap-2 text-xl leading-snug font-extrabold tracking-[-0.5px]">
               {name}
               {isBirthday && <Cake role="img" aria-label="Birthday today" className="size-4.5 text-(--app-accent)" />}
             </h4>
@@ -230,7 +230,7 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
             {(allergies || patchTest) && (
               <p
                 className={cn(
-                  "flex items-center gap-2.5 rounded-[8px] border px-3 py-2 font-medium",
+                  "flex items-center gap-2.5 rounded-[10px] border px-3 py-2 font-medium",
                   allergies ? "border-(--status-error-line) bg-(--status-error-soft) font-semibold text-(--status-error-ink)"
                     : isOld ? "border-(--status-warning-line) bg-(--status-warning-soft) text-(--status-warning-ink)"
                     : "border-(--app-border) bg-(--app-card) text-(--app-muted)",
@@ -241,29 +241,29 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
               </p>
             )}
             {noShows > 0 && (
-              <p className="flex items-center gap-1.5 text-[13px] text-(--app-warning)"><UserX aria-hidden="true" className="size-4" />{noShows} past {noShows === 1 ? "no-show" : "no-shows"}</p>
+              <p className="flex items-center gap-1.5 text-[13px] text-(--status-warning-ink)"><UserX aria-hidden="true" className="size-4" />{noShows} past {noShows === 1 ? "no-show" : "no-shows"}</p>
             )}
           </div>
         )}
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
-        <Section icon={FlaskConical} title="Saved services" className="xl:row-span-1">
+        <Section icon={Scissors} title="Saved services" count={services.length}>
           <ul className="space-y-2">
             {services.map((service) => <SavedService key={service.name} service={service} />)}
           </ul>
         </Section>
-        <Section icon={ImageIcon} title="Library" className="flex flex-col">
+        <Section icon={Images} title="Library" className="flex flex-col">
           {photos ? (
-            <BeforeAfter before={photos.before} after={photos.after} title={photos.title} className="min-h-48 flex-1 rounded-[8px]" />
+            <BeforeAfter before={photos.before} after={photos.after} title={photos.title} className="min-h-48 flex-1 rounded-[10px]" />
           ) : (
-            <div className="grid min-h-32 flex-1 place-content-center rounded-[8px] border border-dashed border-(--app-border) p-4 text-center">
+            <div className="grid min-h-32 flex-1 place-content-center rounded-[10px] border border-dashed border-(--app-border) p-4 text-center">
               <p className="font-semibold">No media yet</p>
               <p className="text-[13px] text-(--app-muted)">Keep before and after photos here.</p>
             </div>
           )}
         </Section>
-        <Section icon={NotebookPen} title="Notes">
+        <Section icon={NotebookPen} title="Notes" count={notes.length}>
           <NoteForm name={firstNameOf(client)} onNote={onNote} />
           <ul className="divide-y divide-(--app-border)">
             {notes.map(({ text, date }, index) => (
@@ -275,7 +275,7 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
             ))}
           </ul>
         </Section>
-        <Section icon={History} title="Appointment history">
+        <Section icon={History} title="Appointment history" count={visits.length}>
           <ul className="divide-y divide-(--app-border)">
             {visits.map(({ date, service, price, status }) => (
               <li key={date} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
@@ -284,7 +284,7 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
                   <p className="text-[13px] text-(--app-muted)">{dayOf(date)}</p>
                 </div>
                 {status && (
-                  <span className={cn("rounded-[6px] px-2 py-1 text-xs font-bold", status === "No-show" ? "bg-(--app-warning-soft) text-(--app-warning)" : "bg-(--app-selected) text-(--app-on-selected)")}>
+                  <span className={cn(appPillClass, status === "No-show" ? appWarningClass : "bg-(--app-selected) text-(--app-on-selected)")}>
                     {status}
                   </span>
                 )}
@@ -298,42 +298,12 @@ function Profile({ client, notes, onNote }: { client: Client; notes: Note[]; onN
   );
 }
 
-function Section({ icon: Icon, title, className, children }: { icon: LucideIcon; title: string; className?: string; children: ReactNode }) {
+function Section({ icon, title, count, className, children }: { icon: LucideIcon; title: string; count?: number; className?: string; children: ReactNode }) {
   return (
-    <section className={cn("rounded-[10px] border border-(--app-border) bg-(--app-card) p-3.5 sm:p-4", className)}>
-      <h5 className="mb-3 flex items-center gap-2 text-[15px] font-bold"><Icon aria-hidden="true" className="size-4 text-(--app-accent)" />{title}</h5>
-      {children}
+    <section className={cn(appCardClass, "p-4 pt-3", className)}>
+      <AppSectionTitle icon={icon} count={count} as="h5">{title}</AppSectionTitle>
+      <div className="mt-2 flex flex-1 flex-col">{children}</div>
     </section>
-  );
-}
-
-/** A service with what went into it, as the app keeps it. */
-function SavedService({ service: { name, materials, note } }: { service: Service }) {
-  return (
-    <li className="rounded-[8px] border border-(--app-border) px-3 py-2.5">
-      <div className="flex items-center gap-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-(--app-selected) text-(--app-on-selected)"><Scissors aria-hidden="true" className="size-4" /></span>
-        <div>
-          <p className="font-semibold">{name}</p>
-          <p className="text-[13px] text-(--app-muted)">{materials ? `${materials.length} materials` : "Note only"}</p>
-        </div>
-      </div>
-      {note && <p className="mt-2 text-(--app-muted)">{note}</p>}
-      {materials && (
-        <ul className="mt-1.5">
-          {materials.map(([id, amount]) => {
-            const { name: product, color, unit } = productOf(id);
-            return (
-              <li key={id} className="flex items-center gap-2.5 border-t border-(--app-border) py-2 last:pb-0">
-                <Package aria-hidden="true" className="size-4 shrink-0" style={{ color }} />
-                <span className="flex-1">{product}</span>
-                <b className="tabular-nums">{amount} {unit}</b>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </li>
   );
 }
 
@@ -357,7 +327,7 @@ function NoteForm({ name, onNote }: { name: string; onNote: (text: string) => vo
         maxLength={140}
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
-        className="min-h-11.5 w-full min-w-0 rounded-[10px] border border-(--app-border) bg-(--app-background) px-3 text-base placeholder:text-(--app-muted) sm:text-sm"
+        className="min-h-11 w-full min-w-0 rounded-[14px] border border-(--app-muted)/35 bg-(--app-background) px-3 text-base placeholder:text-(--app-muted) sm:text-sm"
       />
       <button type="submit" className={cn(appButtonClass, "shrink-0 cursor-pointer")}>Add</button>
     </form>

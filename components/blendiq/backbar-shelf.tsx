@@ -14,10 +14,11 @@ const share = (count: number, index: number) => Math.min(1, Math.max(0, count - 
  * Products side by side on a shelf, as many containers of each as are in stock, with the open one part
  * full. On a card, the shelf goes to `live` while it plays.
  */
-export default function BackbarShelf({ products, stock, live = stock, className }: {
+export default function BackbarShelf({ products, stock, live = stock, hasNames = true, className }: {
   products: readonly Product[];
   stock: Stock;
   live?: Stock;
+  hasNames?: boolean;
   className?: string;
 }) {
   return (
@@ -34,8 +35,8 @@ export default function BackbarShelf({ products, stock, live = stock, className 
             </div>
             <div aria-hidden="true" className="-mr-px h-3 bg-linear-to-b from-[#c99a6b] to-[#a5764a] shadow-[0_6px_10px_-4px_rgb(0_0_0/0.35)] dark:from-[#8a6544] dark:to-[#64472e]" />
             <div className="flex flex-1 flex-col items-center px-1 pt-2 pb-5 text-center text-xs leading-tight sm:text-[13px]">
-              <p className="font-bold">{name}</p>
-              <p className="mt-1 grid tabular-nums">
+              {hasNames && <p className="mb-1 font-bold">{name}</p>}
+              <p className="grid tabular-nums">
                 <StockTag count={count} lowAt={lowAt} className={cn(liveCount !== count && "transition-opacity duration-200 live:opacity-0 live:delay-[1000ms]")} />
                 {liveCount !== count && (
                   <StockTag count={liveCount} lowAt={lowAt} className="scale-75 opacity-0 transition duration-200 live:scale-100 live:opacity-100 live:delay-[1000ms] live:duration-500 live:ease-pop" />
@@ -65,10 +66,26 @@ function StockTag({ count, lowAt, className }: { count: number; lowAt: number; c
   );
 }
 
+/** One of a product, small, in a list. As in the app, it's as full as what's left of twice the low-stock number. */
+export function ProductPicture({ product, count }: { product: Product; count: number }) {
+  const fill = share(count / product.lowAt / 2, 0);
+  return (
+    <span aria-hidden="true" className="flex h-26 w-14 shrink-0 items-end justify-center [zoom:0.44]">
+      <Container isPlain product={product} fill={fill} liveFill={fill} />
+    </span>
+  );
+}
+
 const gone = "mx-0 max-w-0 -translate-y-8 opacity-0 delay-500";
 
 /** One tube, tub or bottle. An empty one leaves the shelf once it has drained, and a new one drops in. */
-function Container({ product: { shape, color, label }, fill, liveFill }: { product: Product; fill: number; liveFill: number }) {
+function Container({ product: { shape, color, label }, fill, liveFill, isPlain }: {
+  product: Product;
+  fill: number;
+  liveFill: number;
+  /** Without its label, and tinted where it's empty, so it shows up small and on white. */
+  isPlain?: boolean;
+}) {
   const { box, body, label: labelPlace } = shapes[shape];
   return (
     <span
@@ -92,13 +109,16 @@ function Container({ product: { shape, color, label }, fill, liveFill }: { produ
           <span className="absolute inset-x-[34%] top-3 h-2.5 bg-white/80" />
         </>
       )}
-      <span className={cn("absolute overflow-hidden bg-white/80 ring-1 ring-black/10 ring-inset dark:bg-white/20", body)}>
+      <span
+        className={cn("absolute overflow-hidden bg-white/80 ring-1 ring-black/10 ring-inset dark:bg-white/20", body)}
+        style={isPlain ? { backgroundColor: `color-mix(in srgb, ${color} 28%, white)` } : undefined}
+      >
         <span
           className="absolute inset-x-0 bottom-0 h-(--fill) transition-[height] duration-700 ease-in-out live:h-(--live-fill) live:delay-300"
           style={{ backgroundColor: color, "--fill": `${fill * 100}%`, "--live-fill": `${liveFill * 100}%` } as CSSProperties}
         />
         <span className="absolute inset-y-0 left-[16%] w-[14%] bg-white/30" />
-        <span className={cn("absolute inset-x-0 bg-white text-center text-[10px] leading-4 font-extrabold text-[#211f25] max-sm:text-[8px]", labelPlace)}>{label}</span>
+        {!isPlain && <span className={cn("absolute inset-x-0 bg-white text-center text-[10px] leading-4 font-extrabold text-[#211f25] max-sm:text-[8px]", labelPlace)}>{label}</span>}
       </span>
     </span>
   );

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Gift, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AppAvatar, appButtonClass } from "./app-ui";
+import { AppAvatar, AppIconTile, appButtonClass, appPanelClass } from "./app-ui";
 import { dollars, visitsToday } from "./finance-month";
 import {
   blowoutCard, discountOn, offerOf, punchesAfter, rewardLabel, rewards, type PunchCard,
@@ -118,22 +118,20 @@ export default function PunchCardDemo() {
             filled={Math.min(Math.max(punches, 0), card.punches)}
             className="relative mx-auto w-full max-w-96 [--place:3.8rem] [--places:10.25rem] sm:-rotate-2"
           />
-          <div className="blendiq-app relative mx-auto mt-5 max-w-lg rounded-2xl border border-(--app-border) bg-(--app-card)! p-4 text-sm leading-[1.4] shadow-xl shadow-black/20 sm:p-5">
+          <div className={cn(appPanelClass, "relative mx-auto mt-5 max-w-lg p-4 shadow-xl shadow-black/20 sm:p-5")}>
             <div className="flex items-center gap-3">
               <AppAvatar>{initials}</AppAvatar>
               <div className="min-w-0 flex-1">
-                <p className="font-bold">{client}</p>
+                <p className="font-semibold">{client}</p>
                 <p className="text-[13px] text-(--app-muted)">{service}</p>
               </div>
               <p className="font-semibold">{dayOf(week)}</p>
             </div>
 
-            <div className="mt-4 flex min-h-17.5 items-center gap-3 rounded-[10px] border border-(--app-accent)/25 bg-(--app-accent)/7 p-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-[8px] bg-(--app-selected) text-(--app-on-selected)">
-                <Gift aria-hidden="true" className="size-4.5" />
-              </span>
+            <div className="mt-4 flex min-h-17.5 items-center gap-3 rounded-[14px] border border-(--app-accent)/25 bg-(--app-accent)/7 p-3">
+              <AppIconTile icon={Gift} />
               <div className="min-w-0 flex-1">
-                <p className="font-bold">
+                <p className="font-semibold">
                   {isUsed ? `${dollars(discount)} off` : isFull ? "Reward ready" : `${punches} of ${card.punches} punches`}
                 </p>
                 <p className="text-[13px] text-(--app-muted)">
@@ -145,8 +143,8 @@ export default function PunchCardDemo() {
                   type="button"
                   onClick={() => setIsUsed(!isUsed)}
                   className={cn(
-                    "min-h-11 shrink-0 cursor-pointer rounded-[10px] px-4 font-bold transition-colors",
-                    isUsed ? "text-(--app-on-selected) hover:bg-(--app-selected)" : "bg-(--app-accent) text-(--app-on-accent)",
+                    "min-h-11 shrink-0 cursor-pointer rounded-[14px] px-4 font-bold transition-colors",
+                    isUsed ? "text-(--app-accent) hover:bg-(--app-selected)" : "bg-(--app-accent) text-(--app-on-accent)",
                   )}
                 >
                   {isUsed ? "Remove" : "Use"}
