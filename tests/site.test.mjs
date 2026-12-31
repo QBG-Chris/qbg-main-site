@@ -3488,6 +3488,41 @@ test("the finance demo adds up the way BlendIQ does", () => {
   assert.equal(balayage.hourly.toFixed(2), "74.26");
 });
 
+test("the punch card demo counts, words and discounts the way BlendIQ does", () => {
+  const { blowoutCard, conditionOf, discountOn, offerOf, punchesAfter, rewardLabel, rewards } = importTS(
+    "components/blendiq/punch-card.ts",
+    { "./finance-month": demoMoney().finance },
+  );
+  // From PunchCard in the app's punch_card_models.dart.
+  assert.deepEqual(rewards.map(rewardLabel), ["Free service", "50% off", "$15 off"]);
+  assert.equal(conditionOf(blowoutCard), "After 9 Blowout visits");
+  assert.equal(offerOf(blowoutCard), "After 9 Blowout visits, get a free service.");
+  assert.equal(offerOf({ ...blowoutCard, services: [], reward: rewards[1] }), "After 9 visits, get 50% off.");
+  assert.equal(offerOf({ ...blowoutCard, services: ["Blowout", "Haircut"], reward: rewards[2] }), "After 9 Blowout or Haircut visits, get $15 off.");
+  // From use_reward and count_visit in its punch card migrations.
+  assert.deepEqual(rewards.map((reward) => discountOn(60, reward)), [60, 30, 15]);
+  assert.equal(discountOn(10, rewards[2]), 10);
+  assert.equal(discountOn(33.33, rewards[1]), 16.67);
+  assert.equal(punchesAfter(8, blowoutCard, false), 9);
+  assert.equal(punchesAfter(11, blowoutCard, true), 2);
+});
+
+test("every service map in the demo has its drawing, and its marks stay on the paper", () => {
+  const { isNote, kinds, lastHaircut, pathOf, sheetHeight, sheetWidth } = importTS("components/blendiq/service-maps.ts");
+  for (const { opensOn, start, shortcuts, views } of kinds) {
+    assert.ok(views.some(({ id }) => id === opensOn));
+    // The waiver is drawn by the page itself.
+    for (const { id } of views) if (id !== "waiver") assert.match(fs.readFileSync(new URL(`../public/blendiq/maps/${id}.svg`, import.meta.url), "utf8"), /viewBox="0 0 300 400"/);
+    for (const mark of [...start, ...lastHaircut, ...shortcuts.flatMap(({ marks }) => marks)])
+      for (const [x, y] of isNote(mark) ? [mark.at] : mark.points) assert.ok(x >= 0 && x <= sheetWidth && y >= 0 && y <= sheetHeight);
+    // A shortcut takes off what it put on, so its marks have to be known by its name.
+    for (const { label, marks } of shortcuts) assert.ok(marks.length && marks.every(({ from }) => from === label));
+  }
+  // From _paintStroke in the app's service_map_painter.dart. A tap is a dot.
+  assert.equal(pathOf([[1, 2]]), "M1 2L1 2");
+  assert.equal(pathOf([[0, 0], [10, 0], [10, 10]]), "M0 0Q10 0 10 5L10 10");
+});
+
 test("a first checkout makes one Stripe customer, and closes the ones left open", async () => {
   // Another window can have saved its own customer a moment earlier.
   for (const [saved, expected] of [[null, "cus_new"], ["cus_first", "cus_first"]]) {
