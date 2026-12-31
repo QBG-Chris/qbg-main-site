@@ -3507,6 +3507,49 @@ test("the punch card demo counts, words and discounts the way BlendIQ does", () 
   assert.equal(punchesAfter(11, blowoutCard, true), 2);
 });
 
+test("the formula selector demo weighs, words and lists formulas the way BlendIQ does", () => {
+  const levels = importTS("components/blendiq/hair-levels.ts");
+  const { formulaColor, formulaNamed, hairColors, recipeOf, weigh } = importTS("components/blendiq/formulas.ts", { "./hair-levels": levels });
+  const grams = (name, batch) => weigh(formulaNamed(name), batch).map(({ shade, grams }) => [shade, grams]);
+  // From buildFormulaBlock and FormulaSelectorService in the app's formula_selector_service.dart.
+  assert.deepEqual(grams("Ginger Snap", 60), [["07CB", 52], ["Yellow Kicker", 8]]);
+  assert.deepEqual(grams("Rose Sangria", 100), [["05RV", 50], ["06VRO", 30], ["Red Kicker", 7], ["Violet Kicker", 13]]);
+  assert.deepEqual(grams("Sexy Satin", 50), [["06N", 17], ["06NCH", 17], ["06NB", 17]]);
+  assert.equal(recipeOf(formulaNamed("Ginger Snap"), 60), "• Ginger Snap:\n- 52 g [SEQ 07CB]\n- 8 g [SEQ Yellow Kicker]\n- 60 g [Developer]");
+  assert.match(recipeOf(formulaNamed("Forged Steel"), 60), /Step 1:\n- Pretone with equal parts 07V & 000 on lifted level 8 hair\.\nStep 2:\n- 30 g \[SEQ 06T\]/);
+  for (const { levels: byLevel } of hairColors) for (const byTone of Object.values(byLevel)) for (const formulas of Object.values(byTone)) {
+    // A tone that's there has something to fan out, and no two swatches in a fan are the same.
+    assert.ok(formulas.length > 0 && new Set(formulas.map(({ name }) => name)).size === formulas.length);
+    for (const formula of formulas) {
+      assert.equal(formula.parts.reduce((sum, [, part]) => sum + part, 0), 30);
+      assert.doesNotMatch(formulaColor(formula), /undefined|NaN/);
+    }
+  }
+});
+
+test("the client vault demo warns about the same things BlendIQ does", () => {
+  const photo = { default: {} };
+  const { clients, isPatchTestOld, lastSeen, today } = importTS("components/blendiq/client-cards.ts", {
+    "./backbar-stock": demoMoney().backbar,
+    ...Object.fromEntries(["blonde-after", "blonde-before", "copper-after", "gloss-after", "gloss-before"].map((name) => [`@/public/blendiq/portfolio/${name}.webp`, photo])),
+  });
+  const seen = (...dates) => lastSeen({ visits: dates.map((date) => ({ date })) });
+  // From RetentionSettings in the app's retention_settings.dart: 31 days is moderate and 61 is high.
+  assert.deepEqual(seen("2026-12-13"), { days: 30, risk: "Low risk" });
+  assert.deepEqual(seen("2026-12-12"), { days: 31, risk: "Moderate risk" });
+  assert.deepEqual(seen("2026-11-13"), { days: 60, risk: "Moderate risk" });
+  assert.deepEqual(seen("2026-11-12"), { days: 61, risk: "High risk" });
+  // Only visits that happened count.
+  assert.equal(lastSeen({ visits: [{ date: today, status: "Scheduled" }, { date: "2026-12-01" }] }).days, 42);
+  // From ClientSafety.patchTestIsOld in its client_safety.dart.
+  assert.equal(isPatchTestOld("2026-07-12"), false);
+  assert.equal(isPatchTestOld("2026-07-11"), true);
+  for (const { name, visits } of clients) {
+    assert.ok(visits.some(({ status }) => !status), name);
+    assert.deepEqual(visits.map(({ date }) => date), visits.map(({ date }) => date).toSorted().reverse(), name);
+  }
+});
+
 test("every service map in the demo has its drawing, and its marks stay on the paper", () => {
   const { isNote, kinds, lastHaircut, pathOf, sheetHeight, sheetWidth } = importTS("components/blendiq/service-maps.ts");
   for (const { opensOn, start, shortcuts, views } of kinds) {

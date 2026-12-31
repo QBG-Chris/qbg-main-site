@@ -1,14 +1,18 @@
 "use client";
 
 import type { ComponentType } from "react";
-import { BellRing, Blend, MessageCircleHeart, Package, Palette, Signature, Sun, Ticket, Users, Wallet, type LucideIcon } from "lucide-react";
+import {
+  BellRing, Blend, BookUser, FlaskConical, MessageCircleHeart, Package, Palette, Signature, Sun, Ticket, Users, Wallet, type LucideIcon,
+} from "lucide-react";
 import ExpandingCards, { SceneCard } from "@/components/motion/expanding-cards";
 import AppointmentTexts from "./appointment-texts";
 import BackbarDemo from "./backbar-demo";
 import BookingPageDemo from "./booking-page-demo";
+import ClientVaultDemo from "./client-vault-demo";
 import DayDemo from "./day-demo";
 import { demoCards, type DemoId } from "./demo-cards";
 import FinanceDemo from "./finance-demo";
+import FormulaDemo from "./formula-demo";
 import LevelCalculator from "./level-calculator";
 import PunchCardDemo from "./punch-card-demo";
 import ReminderTiming from "./reminder-timing";
@@ -21,12 +25,14 @@ const demos: Record<DemoId, { tab: string; icon: LucideIcon; isWide?: boolean; D
   texts: { tab: "Texts", icon: MessageCircleHeart, Demo: AppointmentTexts },
   levels: { tab: "Levels", icon: Blend, Demo: LevelCalculator },
   booking: { tab: "Booking", icon: Palette, isWide: true, Demo: BookingPageDemo },
-  team: { tab: "Solo or salon", icon: Users, isWide: true, Demo: TeamCalendarPreview },
+  team: { tab: "Team", icon: Users, isWide: true, Demo: TeamCalendarPreview },
   reminders: { tab: "Reminders", icon: BellRing, Demo: ReminderTiming },
   backbar: { tab: "Backbar", icon: Package, Demo: BackbarDemo },
   finance: { tab: "Finances", icon: Wallet, isWide: true, Demo: FinanceDemo },
-  maps: { tab: "Maps and forms", icon: Signature, isWide: true, Demo: ServiceMapDemo },
+  maps: { tab: "Maps", icon: Signature, isWide: true, Demo: ServiceMapDemo },
   punches: { tab: "Punch cards", icon: Ticket, Demo: PunchCardDemo },
+  formulas: { tab: "Formulas", icon: FlaskConical, Demo: FormulaDemo },
+  vault: { tab: "Clients", icon: BookUser, isWide: true, Demo: ClientVaultDemo },
 };
 
 const items = demoCards.map(({ id, title, tone }) => {
