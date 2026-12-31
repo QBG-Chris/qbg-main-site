@@ -188,17 +188,19 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
 
 /**
  * A card with a small picture that plays while the card is `live:` (see globals.css): under the
- * pointer, focused, or in the middle of a phone's screen. The whole card is its link or button.
+ * pointer, focused, in the middle of a phone's screen, or told to be. The whole card is its link or button.
  */
-export function SceneCard({ card, title, text, tone, href, small, hasSnow = true, className, children }: {
+export function SceneCard({ card, title, text, tone, href, small, isLive, hasSnow = true, className, children }: {
   card?: ExpandingCard;
   title: string;
   text: string;
   tone: string;
   /** Its own page, if it has one. With `card` it opens here instead, and the link is for new tabs and search engines. */
   href?: string;
-  /** Shows only the picture and a small title. Set the height with `className`. */
-  small?: "always" | "phone";
+  /** On a phone, shows only the picture and a small title. Set the height with `className`. */
+  small?: "phone";
+  /** Plays the picture without waiting for a pointer. */
+  isLive?: boolean;
   /** Off when what's around it gathers the snow instead (see christmas-snow.ts). */
   hasSnow?: boolean;
   className?: string;
@@ -210,6 +212,7 @@ export function SceneCard({ card, title, text, tone, href, small, hasSnow = true
       id={card?.id}
       data-snow={hasSnow ? "card" : undefined}
       data-small={small}
+      data-live={isLive || undefined}
       {...card?.piece}
       className={cn(
         "live-card morph-piece relative flex h-100 scroll-mt-24 flex-col overflow-hidden rounded-3xl border border-border",
@@ -221,7 +224,7 @@ export function SceneCard({ card, title, text, tone, href, small, hasSnow = true
       </div>
       <div className={cn("flex items-end justify-between gap-4 border-t border-current/10 px-6 pt-4.5 pb-5.5 sm:px-8 small:min-h-13.5 small:items-center small:px-3.5 small:py-2", tone)}>
         <div>
-          <h3 className="text-lg leading-snug font-extrabold tracking-tight sm:text-xl small:text-[0.8125rem] small:leading-tight sm:small:text-[0.9375rem] small:text-balance">
+          <h3 className="text-lg leading-snug font-extrabold tracking-tight sm:text-xl small:text-[0.8125rem] small:leading-tight small:text-balance">
             {href
               ? <Link href={href} {...card?.trigger} className={action}>{title}</Link>
               : <button type="button" {...card?.trigger} className={action}>{title}</button>}

@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { Play } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LoadingStatus } from "@/components/ui/skeleton";
 
 const playbackId = "7yxtEMvn1sGKoc00eCO64HcL5drgzxliek02oTYLiljhU";
@@ -16,10 +16,22 @@ const POSTER_SECONDS = 8;
 
 export default function VideoBanner() {
   const [playing, setPlaying] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+
+  function play() {
+    // The button goes away. From here, the next Tab reaches the player's controls.
+    frame.current?.focus({ preventScroll: true });
+    setPlaying(true);
+  }
+
   return (
     <div
+      ref={frame}
+      role="group"
+      aria-label="Quantum Beauty Group video"
+      tabIndex={-1}
       data-snow={playing ? "playing" : "card"}
-      className="group relative isolate grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-3xl bg-black shadow-xl lg:aspect-[1.08]"
+      className="group relative isolate grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-3xl bg-black shadow-xl outline-none focus-visible:ring-4 focus-visible:ring-ring lg:aspect-[1.08]"
     >
       {/* Stays behind the player, which covers it once it has loaded. */}
       <Image
@@ -45,7 +57,7 @@ export default function VideoBanner() {
         <button
           type="button"
           className="absolute inset-0 flex items-end justify-start p-5 focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-ring sm:p-7"
-          onClick={() => setPlaying(true)}
+          onClick={play}
         >
           <span
             aria-hidden="true"

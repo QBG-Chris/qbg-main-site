@@ -67,7 +67,7 @@ export default function DayDemo() {
         </div>
 
         <PhoneFrame className="mx-auto h-[42.25rem] w-84 md:order-last xl:order-none">
-          <p className="flex items-center gap-3.5 border-b border-(--app-border) bg-(--app-card) px-4.5 pt-6.5 pb-3.5 text-base font-bold">
+          <p className="flex items-center gap-3.5 px-4.5 pt-6 pb-2.5 text-base font-bold tracking-[-0.0125em]">
             <Menu aria-hidden="true" className="size-5" />
             <span className="flex-1">{moment.feature}</span>
             <House aria-hidden="true" className="size-5" />

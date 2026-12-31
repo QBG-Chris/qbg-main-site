@@ -6,9 +6,8 @@
 @custom-variant christmas (&:is(.christmas *));
 /* Inside a card that's under the pointer, focused or, without a pointer, mid-screen. */
 @custom-variant live (&:is(.live-card:hover *, .live-card:has(:focus-visible) *, .live-card[data-live] *));
-/* Inside a card that's small everywhere, or only on a phone. */
+/* Inside a card that's small on a phone. */
 @custom-variant small {
-  &:is([data-small="always"] *) { @slot; }
   @media (width < 40rem) {
     &:is([data-small="phone"] *) { @slot; }
   }
@@ -321,6 +320,13 @@
   initial-value: 335;
 }
 
+/* How much of a spreadsheet has turned into BlendIQ, in percent, so one transition moves it all (components/blendiq/import-export.tsx). */
+@property --in-blendiq {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 /* Opening a card (components/motion/expanding-cards.tsx). Each card has a view transition name, and so does the tab or the
    open card it turns into, so the browser moves and resizes one into the other. */
 .morph-piece { view-transition-class: morph; }
@@ -390,8 +396,6 @@ html[data-morph] [data-snow-banks] { opacity: 0; transition: none; }
   --app-idle: #f0eef2;
   --app-success: #15803d;
   --app-success-soft: #e8f7ee;
-  --app-warning: #a34a07;
-  --app-warning-soft: #fff4d6;
   --app-income: #0f766e;
   --app-expense: #be185d;
   color: var(--app-foreground);
@@ -412,8 +416,6 @@ html[data-morph] [data-snow-banks] { opacity: 0; transition: none; }
   --app-idle: #2c2a30;
   --app-success: #86efac;
   --app-success-soft: #0d3320;
-  --app-warning: #fcd34d;
-  --app-warning-soft: #451a03;
   --app-income: #5eead4;
   --app-expense: #fda4af;
 }

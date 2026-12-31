@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import FocusAreaCards from "@/components/marketing/focus-area-cards";
 import BookAClassSelector from "@/components/home/BookAClass";
-import DemoGrid from "@/components/home/demo-grid";
+import CyclingDemo from "@/components/home/cycling-demo";
 import VideoBanner from "@/components/home/VideoHeader";
 import CyclingWord from "@/components/motion/cycling-word";
 import { Badge } from "@/components/ui/badge";
@@ -30,11 +30,7 @@ export default function Home() {
         <div aria-hidden="true" className="qbg-dots pointer-events-none absolute inset-0 -z-10 opacity-60" />
         <div className="qbg-container grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[1.1fr_1fr] lg:gap-14 lg:py-20">
           <div className="max-w-4xl">
-            <p className="qbg-rise inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-xs backdrop-blur">
-              <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-              Education in motion
-            </p>
-            <h1 className="qbg-title qbg-rise mt-6 [--rise-delay:80ms]">
+            <h1 className="qbg-title qbg-rise [--rise-delay:80ms]">
               Beauty education and software that move{" "}
               <span className="qbg-pink-gradient-text">with you.</span>
             </h1>
@@ -112,7 +108,7 @@ export default function Home() {
               Grow the craft and the career.
             </h2>
             <p className="mt-5 text-lg text-muted-foreground">
-              Choose a focus area and shape a class around the skills your team needs next.
+              Choose a focus area to explore the resources you or your team need.
             </p>
           </div>
           <FocusAreaCards />
@@ -155,7 +151,7 @@ export default function Home() {
               </Button>
             </div>
           </div>
-          <div className="max-lg:mt-6"><DemoGrid /></div>
+          <div data-reveal className="max-lg:mt-6"><CyclingDemo /></div>
         </div>
       </section>
 

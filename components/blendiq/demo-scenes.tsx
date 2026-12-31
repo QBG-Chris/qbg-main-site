@@ -7,7 +7,7 @@ import glossAfter from "@/public/blendiq/portfolio/gloss-after.webp";
 import glossBefore from "@/public/blendiq/portfolio/gloss-before.webp";
 import { cn } from "@/lib/utils";
 import { spectrum } from "./accent-color-bar";
-import { PhoneFrame } from "./app-ui";
+import { PhoneFrame, appPanelClass, appVisitClass, appVisitTones } from "./app-ui";
 import BackbarShelf from "./backbar-shelf";
 import { colorVisits, openingStock, productOf, takeFormula } from "./backbar-stock";
 import { BoxFront, boxInsideClass, PaperCard } from "./client-box";
@@ -64,7 +64,7 @@ export function DayScene() {
         <div className="transition-transform duration-500 live:-translate-y-[83.3333%] live:duration-[2800ms] live:ease-day">
           {screens.map((screen, index) => (
             <div key={moments[index].feature} className="h-80 overflow-hidden">
-              <p className="border-b border-(--app-border) bg-(--app-card) py-2 text-center text-xs font-bold">{moments[index].feature}</p>
+              <p className="pt-2.5 text-center text-xs font-bold">{moments[index].feature}</p>
               <div className="w-78 origin-top-left scale-[0.6] space-y-3 p-3.5">{screen}</div>
             </div>
           ))}
@@ -182,16 +182,14 @@ export function BookingScene() {
   );
 }
 
-const appBooked = "border-(--app-accent) bg-(--app-selected)";
-const appDone = "border-(--app-success) bg-(--app-success-soft)";
-const appBusy = "border-(--app-muted) bg-(--app-idle)";
+const { booked: appBooked, done: appDone, busy: appBusy } = appVisitTones;
 const columns = [
   { name: "You", visits: [[4, 21, "Eli", "Haircut", appDone], [34, 30, "Priya", "Root touch-up", appBooked]] },
   { name: "Sam", visits: [[4, 22, "Maya", "", appDone], [30, 34, "Alexandra", "", appBooked], [68, 26, "Jo", "", appBooked]] },
   { name: "Rae", visits: [[56, 38, "Uma", "", appBooked]] },
   { name: "Bea", visits: [[16, 44, "Busy", "", appBusy], [74, 22, "Busy", "", appBusy]] },
 ] as const;
-const visitClass = "absolute inset-x-1.5 truncate rounded-[5px] border-l-[3px] px-1.5 py-1 font-semibold";
+const visitClass = cn(appVisitClass, "absolute inset-x-1 truncate py-1 pr-1.5 pl-2.5 font-semibold");
 const popIn = "scale-50 opacity-0 transition duration-200 live:scale-100 live:opacity-100 live:duration-500 live:ease-pop";
 
 /** A client books a stylist who works alone. Then the book makes room for a team, and the front desk books Rae. */
@@ -207,7 +205,7 @@ export function TeamScene() {
           <Users className="size-3.5" />Whole salon
         </span>
       </div>
-      <div className="blendiq-app absolute top-18 right-6 -bottom-4 left-6 grid grid-cols-[1fr_0fr_0fr_0fr] rounded-2xl border border-(--app-border) text-xs shadow-xl shadow-black/10 transition-[grid-template-columns] duration-500 sm:right-8 sm:left-8 live:grid-cols-[1fr_1fr_1fr_1fr] live:delay-[1300ms] live:duration-700">
+      <div className={cn(appPanelClass, "absolute top-18 right-6 -bottom-4 left-6 grid grid-cols-[1fr_0fr_0fr_0fr] text-xs shadow-xl shadow-black/10 transition-[grid-template-columns] duration-500 sm:right-8 sm:left-8 live:grid-cols-[1fr_1fr_1fr_1fr] live:delay-[1300ms] live:duration-700")}>
         {columns.map(({ name, visits }) => (
           <div
             key={name}

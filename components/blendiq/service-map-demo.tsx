@@ -3,7 +3,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { Check, RotateCcw, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AppAvatar, appButtonClass } from "./app-ui";
+import { AppAvatar, appButtonClass, appDoneClass, appPanelClass, appSegmentClass, appSegmentsClass } from "./app-ui";
 import ServiceMapSheet from "./service-map-sheet";
 import {
   inks, isMarker, isNote, kinds, lastHaircut, pens, sheetHeight, sheetWidth,
@@ -19,7 +19,7 @@ const openingViews = Object.fromEntries(kinds.map(({ id, opensOn }) => [id, open
 /** A map or form as it was when it was saved. */
 type Saved = { kind: Kind; views: { id: ViewId; marks: Mark[] }[] };
 
-const panelClass = "blendiq-app rounded-2xl border border-(--app-border) bg-(--app-card)! p-4 text-sm leading-[1.4]";
+const panelClass = cn(appPanelClass, "p-4");
 const groupClass = "flex flex-wrap";
 const toolLabelClass = "text-[13px] font-semibold text-(--app-muted)";
 
@@ -94,19 +94,16 @@ export default function ServiceMapDemo() {
 
         <div className={cn(panelClass, "@container")}>
           <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <h4 className="text-lg font-bold">{kind.title}</h4>
+            <h4 className="text-xl font-extrabold tracking-[-0.5px]">{kind.title}</h4>
             {kind.views.length > 1 && (
-              <div role="group" aria-label="View" className={cn(groupClass, "gap-1.5")}>
+              <div role="group" aria-label="View" className={cn(appSegmentsClass, "flex")}>
                 {kind.views.map(({ id, label }) => (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={id === view}
                     onClick={() => setOpenViews({ ...openViews, [kindId]: id })}
-                    className={cn(
-                      "flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[8px] border border-(--app-border) px-3 text-[13px] font-semibold transition-colors",
-                      id === view ? "bg-(--app-selected) text-(--app-on-selected)" : "hover:bg-(--app-idle)",
-                    )}
+                    className={cn(appSegmentClass(id === view), "flex min-h-10 cursor-pointer items-center gap-1.5 px-3 text-[13px]", id !== view && "hover:text-(--app-foreground)")}
                   >
                     {label}
                     {nowOn(id).length > 0 && <span className="size-1.5 rounded-full bg-(--app-accent)"><span className="sr-only">, drawn on</span></span>}
@@ -173,7 +170,7 @@ export default function ServiceMapDemo() {
                           onClick={() => change(isOn ? marks.filter(({ from }) => from !== label) : [...marks, ...added])}
                           className={cn(
                             "flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors",
-                            isOn ? "border-(--app-accent) bg-(--app-selected) text-(--app-on-selected)" : "border-(--app-border) hover:bg-(--app-idle)",
+                            isOn ? "border-(--app-foreground) bg-(--app-foreground) text-(--app-background)" : "border-(--app-muted)/35 hover:bg-(--app-idle)",
                           )}
                         >
                           {label}
@@ -191,7 +188,7 @@ export default function ServiceMapDemo() {
                   type="button"
                   aria-disabled={isSaved}
                   onClick={() => !isSaved && save()}
-                  className={cn(appButtonClass, "flex-1 whitespace-nowrap transition-colors @lg:w-full @lg:flex-none", isSaved ? "cursor-default bg-(--app-success-soft) text-(--app-success)" : "cursor-pointer")}
+                  className={cn(appButtonClass, "flex-1 whitespace-nowrap transition-colors @lg:w-full @lg:flex-none", isSaved ? cn("cursor-default", appDoneClass) : "cursor-pointer")}
                 >
                   {isSaved ? <><Check aria-hidden="true" className="size-4" />Saved</> : "Save to Dana"}
                 </button>
@@ -309,7 +306,7 @@ function IconButton({ icon: Icon, label, isOff, onClick }: { icon: LucideIcon; l
       // Stays focusable, so keyboard users keep their place.
       aria-disabled={isOff}
       onClick={() => !isOff && onClick()}
-      className="grid size-11.5 cursor-pointer place-items-center rounded-[10px] border border-(--app-border) transition-colors hover:bg-(--app-idle) aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+      className="grid size-11 cursor-pointer place-items-center rounded-full border border-(--app-muted)/35 transition-colors hover:bg-(--app-idle) aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
     >
       <Icon aria-hidden="true" className="size-4.5" />
     </button>

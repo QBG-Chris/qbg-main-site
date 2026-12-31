@@ -15,6 +15,7 @@ import CLASS_SUBJECTS from "@/utils/class_subjects";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 type BookingType = "virtual" | "inPerson";
 
@@ -28,6 +29,9 @@ export default function BookAClassSelector() {
       `Venue: ${data.get("venueName")}`,
     ];
     if (bookingType === "inPerson") details.push(`Venue type: ${data.get("venueType")}`, addressLine(data));
+    const [dates, notes] = [data.get("preferredDates"), data.get("notes")].map((value) => String(value ?? "").trim());
+    if (dates) details.push(`Preferred dates: ${dates}`);
+    if (notes) details.push("", notes);
     return {
       subject: `Class request: ${bookingType === "virtual" ? "Virtual" : "In person"}`,
       message: details.join("\n"),
@@ -129,6 +133,25 @@ export default function BookAClassSelector() {
                 </Field>
               </div>
               {bookingType === "inPerson" && <AddressFields prefix="booking" />}
+              <div className="space-y-6 border-t border-border pt-6">
+                <Field id="booking-dates" label="Preferred dates (optional)">
+                  <Input
+                    id="booking-dates"
+                    name="preferredDates"
+                    maxLength={160}
+                    placeholder="March 9, or any Monday morning"
+                  />
+                </Field>
+                <Field id="booking-notes" label="What should the class cover? (optional)">
+                  <Textarea
+                    id="booking-notes"
+                    name="notes"
+                    maxLength={3000}
+                    rows={4}
+                    placeholder="Topics, experience level, or anything else we should know"
+                  />
+                </Field>
+              </div>
               <ContactSubmit state={state} label="Submit request" />
             </fieldset>
           </form>

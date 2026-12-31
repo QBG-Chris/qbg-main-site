@@ -40,18 +40,9 @@ export function ContactFields({ prefix }: { prefix: string }) {
   );
 }
 
-export function AddressFields({ prefix }: { prefix: string }) {
+export function CityStateFields({ prefix }: { prefix: string }) {
   return (
-    <div className="grid gap-6 border-t border-border pt-6 sm:grid-cols-2">
-      <Field id={prefix + "-address"} label="Street address">
-        <Input
-          id={prefix + "-address"}
-          name="address"
-          autoComplete="street-address"
-          maxLength={200}
-          required
-        />
-      </Field>
+    <>
       <Field id={prefix + "-city"} label="City">
         <Input id={prefix + "-city"} name="city" autoComplete="address-level2" maxLength={100} required />
       </Field>
@@ -71,6 +62,23 @@ export function AddressFields({ prefix }: { prefix: string }) {
           ))}
         </select>
       </Field>
+    </>
+  );
+}
+
+export function AddressFields({ prefix }: { prefix: string }) {
+  return (
+    <div className="grid gap-6 border-t border-border pt-6 sm:grid-cols-2">
+      <Field id={prefix + "-address"} label="Street address">
+        <Input
+          id={prefix + "-address"}
+          name="address"
+          autoComplete="street-address"
+          maxLength={200}
+          required
+        />
+      </Field>
+      <CityStateFields prefix={prefix} />
       <Field id={prefix + "-zip"} label="ZIP code">
         <Input
           id={prefix + "-zip"}

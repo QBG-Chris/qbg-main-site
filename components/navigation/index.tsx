@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 import AuthButton from "./navbar/AuthButton";
 import { ModeToggle } from "./navbar/theme_selector";
 import { Button } from "@/components/ui/button";
@@ -174,6 +174,11 @@ export default function Navigation() {
               </Button>
             );
           })}
+          <Button asChild className="mt-3 h-12 rounded-full text-base">
+            <Link href="/#book-a-class" onClick={() => setOpenPath(null)}>
+              Book a class <ArrowRight />
+            </Link>
+          </Button>
         </nav>
       </div>
     </header>

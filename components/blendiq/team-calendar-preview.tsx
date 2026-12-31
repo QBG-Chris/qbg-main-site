@@ -3,14 +3,13 @@
 import { useState } from "react";
 import { Plus, User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { appPanelClass, appVisitClass, appVisitTones } from "./app-ui";
 
 const hours = ["9 AM", "10 AM", "11 AM", "12 PM", "1 PM"];
 const nextHours = [...hours.slice(1), "2 PM"];
 const firstHour = 9;
 const hourHeight = 82;
-const booked = "border-(--app-accent) bg-(--app-selected)";
-const completed = "border-(--app-success) bg-(--app-success-soft)";
-const busy = "border-(--app-muted) bg-(--app-idle)";
+const { booked, done: completed, busy } = appVisitTones;
 
 type Visit = { start: number; hours: number; client: string; when: string; service?: string; tone: string };
 type Person = { name: string; isPrivate?: boolean; visits: Visit[] };
@@ -49,6 +48,12 @@ const clients = [
   { client: "Zoe Hart", service: "Bang trim" },
 ];
 type Booking = (typeof clients)[number] & { name: string; hour: number };
+
+/** An hour from there, such as "11:00 AM – 12:00 PM". Both halves of the day are only said when they differ. */
+function rangeOf(index: number) {
+  const [[start, half], [end, endHalf]] = [hours[index].split(" "), nextHours[index].split(" ")];
+  return `${start}:00${half === endHalf ? "" : ` ${half}`} – ${end}:00 ${endHalf}`;
+}
 
 /** The hours to offer a +. Nobody else can book in a private book. */
 const openHours = ({ isPrivate, visits }: Person) =>
@@ -128,7 +133,7 @@ export default function TeamCalendarPreview() {
         </div>
       </div>
 
-      <div className="blendiq-app overflow-hidden rounded-2xl border border-(--app-border) text-[13px] leading-[1.4]">
+      <div className={cn(appPanelClass, "overflow-hidden text-xs")}>
         <div
           role="region"
           aria-label={isSalon ? "Team calendar example" : "Appointment book example"}
@@ -136,15 +141,12 @@ export default function TeamCalendarPreview() {
           className="overflow-x-auto bg-(--app-card) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           <div className={cn("relative transition-[min-width] duration-500", isSalon ? "min-w-[54rem]" : "min-w-0")}>
-            <div aria-hidden="true" className="absolute inset-x-0 top-18.5">
+            <div aria-hidden="true" className="absolute inset-x-0 top-14">
               {hours.map((hour, index) => (
-                <p
-                  key={hour}
-                  className="absolute inset-x-0 border-t border-(--app-border)/70 pt-1.5 pl-3.5 font-semibold text-(--app-muted) first:border-t-0"
-                  style={{ top: index * hourHeight + 8 }}
-                >
-                  {hour}
-                </p>
+                <div key={hour} className="absolute right-0 left-20 border-t border-(--app-border)" style={{ top: index * hourHeight + 8 }}>
+                  <p className="absolute right-full -translate-y-1/2 pr-2 font-semibold whitespace-nowrap text-(--app-muted)">{hour.replace(" ", ":00 ")}</p>
+                  <div className="border-t border-(--app-border)/45" style={{ marginTop: hourHeight / 2 - 1 }} />
+                </div>
               ))}
             </div>
             <div className={cn("relative grid pl-20 transition-[grid-template-columns] duration-500", isSalon ? "grid-cols-[1fr_1fr_1fr_1fr]" : "grid-cols-[1fr_0fr_0fr_0fr]")}>
@@ -178,20 +180,20 @@ function PersonColumn({ person, isHidden, bookings, onToggle }: {
       inert={isHidden}
       className={cn("min-w-0 overflow-hidden border-(--app-border) transition-opacity duration-300", isHidden ? "opacity-0" : "border-l")}
     >
-      <div className="flex h-18.5 items-center gap-3 border-b border-(--app-border) bg-(--app-card) px-4">
-        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-(--app-selected) text-[15px] font-bold text-(--app-on-selected)">
+      <div className="flex h-14 items-center gap-2 border-b border-(--app-border) bg-(--app-card) px-2.5">
+        <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-(--app-selected) font-semibold text-(--app-on-selected)">
           {name === "You" ? "J" : name[0]}
         </span>
         <div>
-          <p className="text-base font-bold">{name}</p>
-          <p className="text-(--app-muted)">{isPrivate ? "Busy times only" : `${visits.length + bookings.length} booked`}</p>
+          <p className="text-sm leading-tight font-semibold">{name}</p>
+          <p className="font-semibold text-(--app-muted)">{isPrivate ? "Busy times only" : `${visits.length + bookings.length} booked`}</p>
         </div>
       </div>
       <div className="relative" style={{ height: hours.length * hourHeight + 12 }}>
         {visits.map(({ start, hours: length, client, when, service, tone }) => (
           <div
             key={when}
-            className={cn("absolute inset-x-2 overflow-hidden rounded-[6px] border-l-4 px-3 py-2", tone)}
+            className={cn(appVisitClass, tone, "absolute inset-x-1 py-1.5 pr-2 pl-3")}
             style={place(start, length)}
           >
             <p className="text-sm font-bold">{client}</p>
@@ -210,9 +212,9 @@ function PersonColumn({ person, isHidden, bookings, onToggle }: {
               aria-label={booking ? `Cancel ${booking.client}, ${start} with ${name}` : `Book ${name} at ${start}`}
               onClick={() => onToggle(hour)}
               className={cn(
-                "absolute inset-x-2 cursor-pointer overflow-hidden rounded-[6px]",
+                "absolute inset-x-1 cursor-pointer rounded-[10px]",
                 booking
-                  ? cn("border-l-4 px-3 py-2 text-left ease-pop motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:zoom-in-75", booked)
+                  ? cn(appVisitClass, "flex flex-col py-1.5 pr-2 pl-3 text-left ease-pop motion-safe:animate-in motion-safe:duration-300 motion-safe:fade-in motion-safe:zoom-in-75", booked)
                   : "grid place-items-center border border-dashed border-(--app-border) text-(--app-muted) transition-colors hover:border-(--app-accent) hover:bg-(--app-selected) hover:text-(--app-on-selected)",
               )}
               style={place(hour, 1)}
@@ -220,7 +222,7 @@ function PersonColumn({ person, isHidden, bookings, onToggle }: {
               {booking ? (
                 <>
                   <span className="block text-sm font-bold">{booking.client}</span>
-                  <span className="block text-(--app-muted)">{start} – {nextHours[hour - firstHour]}</span>
+                  <span className="block text-(--app-muted)">{rangeOf(hour - firstHour)}</span>
                   <span className="block text-(--app-muted)">{booking.service}</span>
                 </>
               ) : <Plus aria-hidden="true" className="size-5" />}
