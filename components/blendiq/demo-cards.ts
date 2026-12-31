@@ -1,9 +1,11 @@
 import type { ComponentType } from "react";
 import {
-  BackbarScene, BookingScene, DayScene, FinanceScene, LevelsScene, PunchCardScene, RemindersScene, ServiceMapScene, TeamScene, TextsScene,
+  BackbarScene, BookingScene, ClientVaultScene, DayScene, FinanceScene, FormulaScene, LevelsScene, PunchCardScene, RemindersScene,
+  ServiceMapScene, TeamScene, TextsScene,
 } from "./demo-scenes";
 
-export type DemoId = "day" | "texts" | "levels" | "booking" | "team" | "reminders" | "backbar" | "finance" | "maps" | "punches";
+export type DemoId =
+  | "day" | "texts" | "levels" | "booking" | "team" | "reminders" | "backbar" | "finance" | "maps" | "punches" | "formulas" | "vault";
 
 type DemoCard = { id: DemoId; title: string; text: string; tone: string; Scene: ComponentType };
 
@@ -50,5 +52,14 @@ export const demoCards: DemoCard[] = [
     // White takes the place of the site's pink, which is hard to see on this.
     id: "punches", title: "A reason to come back", text: "Every visit is a punch closer.",
     tone: "bg-[#a81c57] text-white [--primary-foreground:#a81c57] [--primary:#fff] dark:bg-[#5c1434]", Scene: PunchCardScene,
+  },
+  {
+    id: "formulas", title: "The formula for that look", text: "Pick a color, level and tone.",
+    // `--stage` is the background again, for the gap inside a ring.
+    tone: "bg-(--stage) text-foreground [--stage:#f9d9c6] dark:[--stage:#33211a]", Scene: FormulaScene,
+  },
+  {
+    id: "vault", title: "What did we do last time?", text: "It’s all on their card.",
+    tone: "bg-[#1d3363] text-white dark:bg-[#15233f]", Scene: ClientVaultScene,
   },
 ];

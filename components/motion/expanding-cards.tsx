@@ -134,7 +134,7 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
 
       <div hidden={open === null}>
         <div className="sticky top-20 z-10 mb-4 flex items-center gap-2 rounded-full border border-border bg-background/85 p-1.5 shadow-lg shadow-black/5 backdrop-blur-xl">
-          <div data-tabs role="group" aria-label={label} className="relative flex min-w-0 flex-1 gap-1.5 overflow-x-auto rounded-full [scrollbar-width:none]">
+          <div data-tabs role="group" aria-label={label} className="relative flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-full [scrollbar-width:none]">
             {items.map(({ id, tab, icon }) => (
               <button
                 key={id}
@@ -143,7 +143,9 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
                 onClick={() => show(id)}
                 style={id === open ? undefined : ({ "--morph-name": cardId(id) } as CSSProperties)}
                 className={cn(
-                  "morph-piece morph-tab flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors",
+                  "morph-piece morph-tab flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-semibold whitespace-nowrap transition-colors",
+                  // A long row fits a small desktop screen without its icons.
+                  items.length > 8 && "lg:max-xl:[&_svg]:hidden",
                   id === open ? "bg-foreground text-background" : "bg-muted hover:bg-accent hover:text-accent-foreground",
                 )}
               >

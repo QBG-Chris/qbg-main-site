@@ -1,16 +1,24 @@
 import type { CSSProperties, ReactNode } from "react";
-import { BellRing, Check, ConciergeBell, Gift, ListTodo, Lock, MousePointer2, PiggyBank, Scissors, User, Users } from "lucide-react";
+import {
+  BellRing, Check, ConciergeBell, FlaskConical, Gift, ListTodo, Lock, MousePointer2, PiggyBank, Scissors, Search, User, Users,
+} from "lucide-react";
+import Image from "next/image";
+import glossAfter from "@/public/blendiq/portfolio/gloss-after.webp";
+import glossBefore from "@/public/blendiq/portfolio/gloss-before.webp";
 import { cn } from "@/lib/utils";
 import { spectrum } from "./accent-color-bar";
 import { PhoneFrame } from "./app-ui";
 import BackbarShelf from "./backbar-shelf";
 import { colorVisits, openingStock, productOf, takeFormula } from "./backbar-stock";
+import { BoxFront, boxInsideClass, PaperCard } from "./client-box";
 import { moments } from "./day-moments";
 import {
   AppointmentBookScreen, BackbarScreen, ClientVaultScreen, FinanceScreen, OnlineBookingScreen, WaitlistScreen,
 } from "./day-screens";
 import { dollars, incomeFrom, monthSoFar, setAside, visitsToday } from "./finance-month";
+import { formulaColor, formulaNamed, weigh } from "./formulas";
 import { hairLevels, mixLevels } from "./hair-levels";
+import HairSwatch, { ChartSwatch } from "./hair-swatch";
 import { blowoutCard } from "./punch-card";
 import PunchCardFace from "./punch-card-face";
 import { reminderDays } from "./reminder-timing";
@@ -403,6 +411,100 @@ export function ServiceMapScene() {
       <p className={cn("absolute inset-x-0 bottom-4 mx-auto flex w-fit items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-lg shadow-black/25 live:delay-[2600ms]", popIn)}>
         <Check className="size-4" />Saved to Dana
       </p>
+    </>
+  );
+}
+
+const fan = ["Pretty n’ Plum", "Cowboy Copper", "Ginger Snap", "Honey Drizzle", "Milk Tea"].map(formulaNamed);
+const picked = fan[2];
+
+/** A color chart fans out, one swatch comes up, and there's what to weigh for it. */
+export function FormulaScene() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(70%_80%_at_50%_100%,#f0864a55,transparent)]" />
+      <div className="absolute inset-x-0 bottom-12 h-54 transition-[translate] duration-500 [--step:5deg] live:-translate-y-1 live:[--step:15deg]">
+        {fan.map((formula, index) => (
+          <span
+            key={formula.name}
+            className={cn("absolute top-0 left-1/2 -ml-12 h-54 w-24 origin-[50%_118%] transition-[rotate] duration-500 live:duration-700 live:ease-pop", formula === picked && "z-1")}
+            style={{ rotate: `calc(var(--step) * ${index - 2})` }}
+          >
+            <ChartSwatch
+              name={formula.name}
+              color={formulaColor(formula)}
+              className={cn("h-full", formula === picked && "transition-[translate] duration-300 live:-translate-y-6 live:delay-500 live:duration-500 live:ease-pop")}
+            />
+          </span>
+        ))}
+      </div>
+      <p className={cn("absolute inset-x-6 bottom-3 z-2 mx-auto flex max-w-84 origin-bottom items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-2.5 text-[15px] font-semibold shadow-xl shadow-black/15 sm:inset-x-8 live:delay-[950ms]", popIn)}>
+        <FlaskConical className="size-5 shrink-0 text-primary" />
+        <span className="flex-1">{picked.name}</span>
+        <span className="text-sm font-normal text-muted-foreground tabular-nums">{weigh(picked, 60).map(({ grams }) => `${grams} g`).join(" + ")}</span>
+      </p>
+    </>
+  );
+}
+
+const printClass = "absolute hidden w-32 rounded-[4px] bg-white p-2 pb-1.5 text-center text-xs font-bold text-[#33241a] shadow-xl shadow-black/40 transition-[rotate,translate] duration-500 @2xl:block live:duration-700 live:ease-pop";
+
+/** Dana sits down, and her card comes up out of the box with everything on it. */
+export function ClientVaultScene() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(60%_90%_at_50%_100%,#5b8def66,transparent)]" />
+      <p className="absolute bottom-8 left-8 hidden w-44 translate-y-22 rotate-3 rounded-[3px] bg-[#fde58a] p-4 pb-6 text-[15px] leading-snug font-semibold text-[#3c2f0a] shadow-xl shadow-black/35 transition-[rotate,translate] duration-500 @2xl:block live:-translate-y-6 live:-rotate-4 live:delay-300 live:duration-700 live:ease-pop">
+        Sensitive at the hairline. Start at the back!
+      </p>
+      <span className={cn(printClass, "right-22 bottom-4 translate-y-26 -rotate-3 live:-translate-y-18 live:-rotate-8 live:delay-[450ms]")}>
+        <Image src={glossBefore} alt="" sizes="8rem" className="mb-1 h-28 w-full object-cover" />Before
+      </span>
+      <span className={cn(printClass, "right-8 bottom-0 translate-y-24 rotate-4 live:-translate-y-6 live:rotate-6 live:delay-[600ms]")}>
+        <Image src={glossAfter} alt="" sizes="8rem" className="mb-1 h-28 w-full object-cover" />After
+      </span>
+      <div className="absolute inset-x-6 inset-y-0 mx-auto max-w-88 sm:inset-x-8">
+        <div className={cn(boxInsideClass, "h-28")} />
+        {["Amara Whitfield", "Bella Moreno", "Chloe Anders"].map((name, index) => (
+          <PaperCard
+            key={name}
+            place={index}
+            tab={name}
+            className="absolute inset-x-3 transition-[translate] duration-500 live:translate-y-(--down)"
+            style={{ top: `${2.25 + index * 2.375}rem`, "--down": `${(2 - index) * 0.6}rem` } as CSSProperties}
+          />
+        ))}
+        <PaperCard
+          place={3}
+          tab="Dana Kowalski"
+          tabClassName="live:border-[#d4276d] live:bg-[#d4276d] live:text-white"
+          className="absolute inset-x-3 top-37.5 transition-[translate,rotate] duration-500 live:-translate-y-32 live:-rotate-1 live:duration-700 live:ease-pop"
+        >
+          <span className="flex gap-4 p-4">
+            <HairSwatch color={hairLevels[4].color} className="h-28 w-22 shrink-0 rounded-lg" />
+            <span className="min-w-0 flex-1 text-sm">
+              <b className="block text-base">Root touch-up</b>
+              <span className="text-[#33241a]/70">December 1</span>
+              {dana.formula.map(([id, amount]) => (
+                <span key={id} className="mt-1 flex items-center gap-2 border-t border-[#33241a]/10 pt-1">
+                  <span className="size-3 rounded-full" style={{ backgroundColor: productOf(id).color }} />
+                  <span className="flex-1 truncate">{productOf(id).name.replace(" developer", "")}</span>
+                  <b>{amount} g</b>
+                </span>
+              ))}
+            </span>
+          </span>
+        </PaperCard>
+        <BoxFront className="grid h-19 place-items-center rounded-b-none px-6">
+          <span className="flex h-11 w-full items-center gap-2 rounded-lg bg-[#fffaf1] px-3 text-[15px] text-[#33241a] ring-3 ring-[#e8c987]">
+            <Search className="size-4" />
+            <span className="grid *:col-start-1 *:row-start-1">
+              <span className="opacity-65 transition-opacity duration-150 live:opacity-0">Search clients</span>
+              <span className="opacity-0 transition-opacity duration-150 live:opacity-100">Dana</span>
+            </span>
+          </span>
+        </BoxFront>
+      </div>
     </>
   );
 }

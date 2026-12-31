@@ -9,15 +9,15 @@ import { cn } from "@/lib/utils";
 const secondsBetweenSwaps = 3;
 
 /**
- * Four spots with two or three demos each. They swap one spot at a time, in the order of `turn`, so
+ * Four spots with three demos each. They swap one spot at a time, in the order of `turn`, so
  * neighbors never change together. Heights differ so the gaps in one column don't line up with
  * the other's, and both columns end together. `--scale` is the size of the picture.
  */
 const spots: { demos: DemoId[]; turn: number; className: string }[] = [
   { demos: ["day", "finance", "maps"], turn: 0, className: "col-start-1 row-span-5" },
   { demos: ["backbar", "texts", "punches"], turn: 2, className: "col-start-2 row-span-4 max-sm:[--scale:0.4]" },
-  { demos: ["booking", "levels"], turn: 3, className: "col-start-1 row-span-4" },
-  { demos: ["team", "reminders"], turn: 1, className: "col-start-2 row-span-5" },
+  { demos: ["booking", "levels", "vault"], turn: 3, className: "col-start-1 row-span-4" },
+  { demos: ["team", "reminders", "formulas"], turn: 1, className: "col-start-2 row-span-5" },
 ];
 
 function DemoCard({ id }: { id: DemoId }) {
