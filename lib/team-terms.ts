@@ -151,7 +151,7 @@ export function agreement(terms: TeamTerms): string[] {
       role,
       "From today, the owner, managers and assistants can see, book, move and cancel your appointments, with their prices and notes. To book, they can look up your clients’ names and phone numbers.",
       "Clients with a visit from today on are the salon’s. It sees their contact details and those visits, and keeps that record if you leave. Everything in your own book stays there too.",
-      "The salon sets its services, prices, booking limits and automatic texts, on your booking page as well.",
+      "The salon sets its services, prices, booking limits, time zone and automatic texts, on your booking page as well.",
       "The owner and managers see your sales totals from today on, without tips, and work out your commission from them.",
       "Past appointments and sales, formulas, client notes, photos, documents, tips and expenses stay private.",
     ];
