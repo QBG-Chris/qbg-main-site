@@ -140,7 +140,7 @@ export function DashboardPreview({ className }: { className?: string }) {
                     key={label}
                     className={cn(
                       "flex h-11.5 items-center gap-3 rounded-[14px] px-3 [&_svg]:size-4.75",
-                      heading ? "[&_svg]:text-(--app-muted)" : "bg-(--app-accent)/10 font-semibold text-(--app-accent)",
+                      heading ? "[&_svg]:text-(--app-muted)" : "bg-(--app-selected) font-semibold text-(--app-on-selected)",
                     )}
                   >
                     <Icon />

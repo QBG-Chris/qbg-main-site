@@ -4,9 +4,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   ContactFields,
-  AddressFields,
+  CityStateFields,
   Field,
-  addressLine,
   ContactSubmit,
   useContactForm,
 } from "./contact-fields";
@@ -18,7 +17,7 @@ export default function BetaTestForm() {
       message: [
         `Occupation: ${data.get("occupation")}`,
         `Salon/shop: ${data.get("salonShopName")}`,
-        addressLine(data),
+        `Location: ${data.get("city")}, ${data.get("state")}`,
       ].join("\n"),
     }),
     "Thanks for applying to test BlendIQ. We’ve received your request.",
@@ -49,8 +48,8 @@ export default function BetaTestForm() {
                   required
                 />
               </Field>
+              <CityStateFields prefix="beta" />
             </div>
-            <AddressFields prefix="beta" />
             <ContactSubmit state={state} label="Submit application" />
           </fieldset>
         </form>
