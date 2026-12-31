@@ -143,7 +143,7 @@ export default function ExpandingCards({ group, label, items, openFromHash = fal
                 onClick={() => show(id)}
                 style={id === open ? undefined : ({ "--morph-name": cardId(id) } as CSSProperties)}
                 className={cn(
-                  "morph-piece morph-tab flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors",
+                  "morph-piece morph-tab flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-sm font-semibold whitespace-nowrap transition-colors",
                   id === open ? "bg-foreground text-background" : "bg-muted hover:bg-accent hover:text-accent-foreground",
                 )}
               >

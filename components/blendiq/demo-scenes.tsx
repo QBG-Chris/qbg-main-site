@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { BellRing, Check, ConciergeBell, ListTodo, Lock, MousePointer2, PiggyBank, Scissors, User, Users } from "lucide-react";
+import { BellRing, Check, ConciergeBell, Gift, ListTodo, Lock, MousePointer2, PiggyBank, Scissors, User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { spectrum } from "./accent-color-bar";
 import { PhoneFrame } from "./app-ui";
@@ -11,8 +11,12 @@ import {
 } from "./day-screens";
 import { dollars, incomeFrom, monthSoFar, setAside, visitsToday } from "./finance-month";
 import { hairLevels, mixLevels } from "./hair-levels";
+import { blowoutCard } from "./punch-card";
+import PunchCardFace from "./punch-card-face";
 import { reminderDays } from "./reminder-timing";
 import RollingAmount from "./rolling-amount";
+import ServiceMapSheet from "./service-map-sheet";
+import { danaSigns, lashZones, mayaSigns, nails, photosAllowed, type Mark } from "./service-maps";
 
 /**
  * The picture on each demo card. It plays while the card is `live:` (see globals.css): under the
@@ -344,6 +348,61 @@ export function FinanceScene() {
           Set aside for taxes <span className="tabular-nums">{dollars(setAside(evening.profit, 20))}</span>
         </p>
       </div>
+    </>
+  );
+}
+
+/** Where the pieces of paper land around the reward, in rem, and their colors. */
+const confetti = [
+  [-7, -5, "#fcd34d"], [-4.5, -7.5, "#ffffff"], [-1.5, -8.5, "#f9a8d4"], [1.5, -7, "#5eead4"],
+  [-8.5, -1.5, "#f9a8d4"], [-6.5, 2.5, "#5eead4"], [2.5, -3.5, "#fcd34d"], [-3, 3.5, "#ffffff"],
+] as const;
+
+/** The ninth visit is stamped on, the card is full, and the next blowout is free. */
+export function PunchCardScene() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(70%_90%_at_100%_0%,#f472b680,transparent)]" />
+      <div className="absolute inset-x-6 top-8 mx-auto max-w-84 -rotate-5 transition-[rotate,translate] duration-500 sm:inset-x-8 live:-translate-y-5.5 live:-rotate-1 live:ease-pop">
+        <PunchCardFace card={blowoutCard} filled={8} live={9} className="[--place:3.25rem]" />
+        {confetti.map(([x, y, color], index) => (
+          <span
+            key={color + x}
+            className={cn(
+              "absolute right-10 bottom-10 h-2.5 w-1.5 rounded-[2px] opacity-0 transition-[translate,rotate,opacity] duration-0",
+              "live:translate-x-(--x) live:translate-y-(--y) live:rotate-(--turn) live:opacity-100 live:delay-[1000ms] live:duration-700 live:ease-out",
+            )}
+            style={{ backgroundColor: color, "--x": `${x}rem`, "--y": `${y}rem`, "--turn": `${index * 65 + 40}deg` } as CSSProperties}
+          />
+        ))}
+      </div>
+      <p className={cn("absolute inset-x-6 bottom-3 mx-auto flex max-w-84 origin-bottom items-center gap-2.5 rounded-2xl bg-white px-4 py-2.5 text-[15px] font-semibold text-[#2b1420] shadow-xl shadow-black/30 sm:inset-x-8 live:delay-[1500ms]", popIn)}>
+        <Gift className="size-5 shrink-0 text-[#d4276d]" />
+        <span className="flex-1">Chloe’s next blowout</span>
+        <s className="text-sm font-normal text-[#2b1420]/70">$60</s>Free
+      </p>
+    </>
+  );
+}
+
+/** The scene's own timing, in milliseconds. */
+const playedFrom = (start: number, step: number, marks: readonly Mark[]) => marks.map((mark, index) => ({ ...mark, delay: start + index * step }));
+const paintedNails = playedFrom(100, 170, [nails.thumb, nails.index, nails.middle, nails.ring, nails.pinky]);
+const markedLashes = playedFrom(500, 110, lashZones.flat());
+const signedWaiver = [...playedFrom(1300, 0, [photosAllowed]), ...playedFrom(1600, 250, [...danaSigns, ...mayaSigns])];
+const sheetClass = "absolute w-60 rounded-lg shadow-xl ring-1 shadow-black/20 ring-black/5 transition-[rotate,translate] duration-500 live:ease-pop";
+
+/** Five nails are painted, the lash lengths go on, and Dana and Maya sign. */
+export function ServiceMapScene() {
+  return (
+    <>
+      <div className="absolute inset-0 bg-[radial-gradient(60%_90%_at_100%_100%,#a78bfa55,transparent)]" />
+      <ServiceMapSheet isScene view="left-eye" marks={markedLashes} className={cn(sheetClass, "-top-9 left-1/2 hidden -translate-x-1/2 rotate-2 @2xl:block live:translate-y-1 live:rotate-1")} />
+      <ServiceMapSheet isScene view="waiver" marks={signedWaiver} className={cn(sheetClass, "right-6 bottom-5 rotate-5 @max-md:-right-16 sm:right-8 live:-translate-y-1 live:rotate-3")} />
+      <ServiceMapSheet isScene view="left-hand" marks={paintedNails} className={cn(sheetClass, "top-7 left-6 -rotate-5 sm:left-8 live:-translate-y-1 live:-rotate-3")} />
+      <p className={cn("absolute inset-x-0 bottom-4 mx-auto flex w-fit items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-lg shadow-black/25 live:delay-[2600ms]", popIn)}>
+        <Check className="size-4" />Saved to Dana
+      </p>
     </>
   );
 }

@@ -1,9 +1,9 @@
 import type { ComponentType } from "react";
 import {
-  BackbarScene, BookingScene, DayScene, FinanceScene, LevelsScene, RemindersScene, TeamScene, TextsScene,
+  BackbarScene, BookingScene, DayScene, FinanceScene, LevelsScene, PunchCardScene, RemindersScene, ServiceMapScene, TeamScene, TextsScene,
 } from "./demo-scenes";
 
-export type DemoId = "day" | "texts" | "levels" | "booking" | "team" | "reminders" | "backbar" | "finance";
+export type DemoId = "day" | "texts" | "levels" | "booking" | "team" | "reminders" | "backbar" | "finance" | "maps" | "punches";
 
 type DemoCard = { id: DemoId; title: string; text: string; tone: string; Scene: ComponentType };
 
@@ -41,5 +41,14 @@ export const demoCards: DemoCard[] = [
     // The dark theme's colors in every theme.
     id: "finance", title: "Know what you really made", text: "Income, expenses and taxes, added up as you work.",
     tone: "dark bg-[#0c2724] text-white", Scene: FinanceScene,
+  },
+  {
+    id: "maps", title: "Draw it, sign it, keep it", text: "Maps for nails, hair and lashes, and forms to sign on your screen.",
+    tone: "bg-[#e4e2f6] text-foreground dark:bg-[#211f33]", Scene: ServiceMapScene,
+  },
+  {
+    // White takes the place of the site's pink, which is hard to see on this.
+    id: "punches", title: "A reason to come back", text: "Every visit is a punch closer.",
+    tone: "bg-[#a81c57] text-white [--primary-foreground:#a81c57] [--primary:#fff] dark:bg-[#5c1434]", Scene: PunchCardScene,
   },
 ];
