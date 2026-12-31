@@ -86,6 +86,11 @@ export default function Footer() {
           <h2 className="qbg-eyebrow text-muted-foreground">Legal</h2>
           <ul className="mt-4 space-y-3 text-sm">
             <li>
+              <Link href="/terms-of-service" className={linkClass}>
+                Terms of service
+              </Link>
+            </li>
+            <li>
               <Link href="/privacy-policy" className={linkClass}>
                 Privacy policy
               </Link>
