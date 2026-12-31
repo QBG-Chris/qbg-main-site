@@ -84,28 +84,28 @@ const contactActions: [LucideIcon, string][] = [[Phone, "Call"], [MessageSquareT
 /** The client at the top of their page on a phone. It's a picture, so its buttons can't be pressed. */
 export function AppClientCard({ initials, name, phone, email }: { initials: string; name: string; phone: string; email: string }) {
   return (
-    <div className={cn(appCardClass, "p-4 pt-2")}>
+    <div className="rounded-[20px] border border-white/16 bg-(--app-client) bg-[radial-gradient(110%_110%_at_100%_100%,var(--app-client-glow),transparent)] p-4 pt-2 text-[#fffafc]">
       <p className="flex h-11 items-center gap-4 pl-2 text-xl font-extrabold tracking-[-0.5px]">
         <ArrowLeft aria-hidden="true" className="size-5" />
         {name}
         <EllipsisVertical aria-hidden="true" className="ml-auto size-5" />
       </p>
       <div className="mt-3 flex items-center gap-3.5">
-        <span aria-hidden="true" className="relative rounded-full border border-(--app-accent)/30 p-0.75">
-          <AppAvatar className="size-16 text-[22px]">{initials}</AppAvatar>
-          <span className="absolute right-0 bottom-0 grid size-7 place-items-center rounded-full border-2 border-(--app-card) bg-(--app-accent) text-(--app-on-accent)">
+        <span aria-hidden="true" className="relative rounded-full border border-(--app-client-accent)/25 p-0.75">
+          <AppAvatar className="size-16 bg-(--app-client-accent) text-[22px] text-black">{initials}</AppAvatar>
+          <span className="absolute right-0 bottom-0 grid size-7 place-items-center rounded-full border-3 border-(--app-client) bg-(--app-client-accent) text-black">
             <Camera className="size-3.5" />
           </span>
         </span>
-        <div className="space-y-1.5 text-[13px] whitespace-nowrap [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-(--app-muted)">
+        <div className="space-y-1.5 text-[13px] whitespace-nowrap [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-(--app-client-muted)">
           <p className="flex items-center gap-1.5"><Phone aria-hidden="true" />{phone}<ChevronRight aria-hidden="true" /></p>
           <p className="flex items-center gap-1.5"><Mail aria-hidden="true" />{email}<ChevronRight aria-hidden="true" /></p>
         </div>
       </div>
       <div aria-hidden="true" className="mt-3 grid grid-cols-4 gap-2">
         {contactActions.map(([Icon, label]) => (
-          <span key={label} className="flex h-14 flex-col items-center justify-center gap-1 rounded-[14px] border border-(--app-muted)/35 leading-[1.25] font-bold">
-            <Icon className="size-4.5 text-(--app-accent)" />
+          <span key={label} className="flex h-14 flex-col items-center justify-center gap-1 rounded-[14px] border border-white/34 bg-white/9 leading-[1.25] font-bold">
+            <Icon className="size-4.5 text-(--app-client-accent)" />
             {label}
           </span>
         ))}
