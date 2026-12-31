@@ -14,6 +14,7 @@ import honeyPhoto from "@/public/blendiq/portfolio/menu-color.webp";
 import caramelPhoto from "@/public/blendiq/portfolio/menu-cut.webp";
 import { cn } from "@/lib/utils";
 import { AppAvatar, AppClientCard, AppSectionTitle, PhoneFrame, appCardClass } from "./app-ui";
+import Comparison from "./comparison";
 
 /**
  * Two of the app's screens, for the top of /blend-iq. Everything is the size it is in the app (its home_dashboard.dart,
@@ -247,15 +248,15 @@ export function DashboardPreview({ className }: { className?: string }) {
   );
 }
 
-/** Latest first. */
-const library = [blondeAfter, blondeBefore, honeyPhoto, caramelPhoto, glossBefore, copperBefore];
+/** Latest first. The photos from their last visit are above these. */
+const library = [honeyPhoto, caramelPhoto, glossBefore, copperBefore];
 
 /** The next client in the Client Vault. Always dark, to show the app's dark mode beside the dashboard. */
 export function ClientVaultPreview({ className }: { className?: string }) {
   return (
     <PhoneFrame
       role="img"
-      aria-label="BlendIQ’s Client Vault on a phone in dark mode, with Amara Whitfield’s phone number and email, buttons to call, text, email or book them, and photos of their hair."
+      aria-label="BlendIQ’s Client Vault on a phone in dark mode, with Amara Whitfield’s phone number and email, buttons to call, text, email or book them, and a before and after of their last balayage."
       data-app-theme="dark"
       className={cn("relative h-[39rem] w-74 shrink-0 shadow-2xl shadow-black/50 [--scale:0.736]", className)}
     >
@@ -275,7 +276,11 @@ export function ClientVaultPreview({ className }: { className?: string }) {
 
           <div className={cn(appCardClass, "flex min-h-0 flex-1 flex-col p-4")}>
             <AppSectionTitle icon={Images} count={library.length} isPicture>Library</AppSectionTitle>
-            <div className="mt-3 grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-hidden">
+            <div className="relative mt-3 aspect-5/4 shrink-0 overflow-hidden rounded-[10px]">
+              <Comparison before={blondeBefore} after={blondeAfter} title="" />
+            </div>
+            <p className={cn(mutedClass, "flex h-7 shrink-0 items-center")}>Balayage, Gloss · Nov 24, 2026</p>
+            <div className="grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-2 overflow-hidden">
               {library.map((photo) => (
                 <div key={photo.src} className="relative aspect-square overflow-hidden rounded-[10px] border border-(--app-border)">
                   <Image src={photo} alt="" fill sizes="7rem" className="object-cover" />
